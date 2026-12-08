@@ -110,6 +110,7 @@
     <p class="auth-links"><a routerLink="/login" [queryParams]="returnQuery">Back to log in</a></p>
   } @else if (callbackFailed()) {
     <p class="auth-links">
+      <a routerLink="/login">Log in</a>
       <a routerLink="/verify-email">Request a verification email</a>
       <a routerLink="/forgot-password">Request a password reset link</a>
     </p>

@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -9,6 +10,10 @@ import { safeReturnUrl } from './core/auth/auth.guards';
 import { SupabaseService } from './core/supabase/supabase.service';
 
 const verified = { user: { id: 'test-user', email_confirmed_at: '2026-01-01' } } as Session;
+const recoverySession = {
+  ...verified,
+  access_token: 'mock.' + btoa(JSON.stringify({ session_id: 'recovery-session' })) + '.mock',
+};
 const email = 'example@example.test';
 const password = 'test password';
 
@@ -20,7 +25,7 @@ describe('MoneyPilot routes and authentication', () => {
     signUp: vi.fn(),
     signInWithPassword: vi.fn(),
     resend: vi.fn(),
-    verifyOtp: vi.fn(),
+    exchangeCodeForSession: vi.fn(),
     resetPasswordForEmail: vi.fn(),
     updateUser: vi.fn(),
     signOut: vi.fn(),
@@ -31,7 +36,7 @@ describe('MoneyPilot routes and authentication', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
-    sessionStorage.clear();
+    localStorage.clear();
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,
       value: () => ({ matches: false, addEventListener: () => {} }),
@@ -232,26 +237,58 @@ describe('MoneyPilot routes and authentication', () => {
     await vi.waitFor(() => expect(currentUrl()).toMatch(/^\/verify-email/));
   });
 
-  it('exchanges an email verification hash and replaces the callback route', async () => {
-    api.verifyOtp.mockResolvedValue(response(verified));
-    await navigate('/auth/callback#token_hash=synthetic&type=email');
+  it('exchanges the default verification code and replaces the callback route', async () => {
+    api.exchangeCodeForSession.mockResolvedValue(response(verified));
+    await navigate('/auth/callback?code=synthetic');
     await vi.waitFor(() => expect(currentUrl()).toBe('/dashboard'));
-    expect(api.verifyOtp).toHaveBeenCalledExactlyOnceWith({
-      token_hash: 'synthetic',
-      type: 'email',
-    });
+    expect(api.exchangeCodeForSession).toHaveBeenCalledExactlyOnceWith('synthetic', undefined);
+    expect(TestBed.inject(Location).path()).toBe('/dashboard');
   });
 
-  it('handles an expired email callback without opening the workspace', async () => {
-    api.verifyOtp.mockResolvedValue({ error: { code: 'otp_expired' } });
-    const harness = await navigate('/auth/callback?token_hash=expired&type=recovery');
+  it.each([
+    ['/auth/callback#access_token=synthetic&type=recovery', 'invalid'],
+    ['/auth/callback?code=first&code=second', 'invalid'],
+    ['/auth/callback#error=access_denied&error_code=otp_expired', 'expired'],
+    ['/auth/callback?error=access_denied&error_code=otp_expired', 'expired'],
+  ])('handles an unusable callback %s without exchanging credentials', async (url, message) => {
+    const harness = await navigate(url);
     await vi.waitFor(() => {
       harness.detectChanges();
       expect(harness.routeNativeElement?.querySelector('[role="alert"]')?.textContent).toContain(
-        'expired',
+        message,
       );
     });
+    expect(TestBed.inject(Location).path(true)).toBe('/auth/callback');
+    expect(api.exchangeCodeForSession).not.toHaveBeenCalled();
     expect(TestBed.inject(AuthService).signedIn()).toBe(false);
+  });
+
+  it('shows how to recover when the PKCE verifier is missing on another browser', async () => {
+    api.exchangeCodeForSession.mockResolvedValue({
+      error: { code: 'pkce_code_verifier_not_found' },
+    });
+    const harness = await navigate('/auth/callback?code=synthetic');
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(harness.routeNativeElement?.querySelector('[role="alert"]')?.textContent).toContain(
+        'same browser',
+      );
+    });
+    expect(harness.routeNativeElement?.querySelector('a[href="/forgot-password"]')).toBeTruthy();
+    expect(TestBed.inject(Location).path()).toBe('/auth/callback');
+    expect(TestBed.inject(AuthService).signedIn()).toBe(false);
+  });
+
+  it('does not treat a callback query type as proof of password recovery', async () => {
+    api.exchangeCodeForSession.mockResolvedValue(response(verified));
+    const harness = await navigate('/auth/callback?code=synthetic&type=recovery');
+    await vi.waitFor(() => expect(currentUrl()).toBe('/dashboard'));
+    await harness.navigateByUrl('/reset-password');
+    expect(harness.routeNativeElement?.querySelector('form')).toBeNull();
+    await expect(TestBed.inject(AuthService).resetPassword(password)).rejects.toMatchObject({
+      code: 'otp_expired',
+    });
+    expect(api.updateUser).not.toHaveBeenCalled();
   });
 
   it('requests password recovery without revealing whether the email exists', async () => {
@@ -277,10 +314,16 @@ describe('MoneyPilot routes and authentication', () => {
   });
 
   it('uses a recovery link for password reset and signs out the recovery session', async () => {
-    api.verifyOtp.mockResolvedValue(response(verified));
+    api.exchangeCodeForSession.mockImplementation(async () => {
+      emit('PASSWORD_RECOVERY', recoverySession);
+      return response(recoverySession);
+    });
     api.updateUser.mockResolvedValue({ error: null });
     api.signOut.mockResolvedValue({ error: null });
-    const harness = await navigate('/auth/callback?token_hash=synthetic&type=recovery');
+    const harness = await navigate('/auth/callback?code=synthetic&sb_flow_id=test-flow');
+    expect(api.exchangeCodeForSession).toHaveBeenCalledExactlyOnceWith('synthetic', {
+      flowId: 'test-flow',
+    });
     await vi.waitFor(() => expect(currentUrl()).toBe('/reset-password'));
     await harness.navigateByUrl('/onboarding');
     expect(currentUrl()).toBe('/reset-password');
@@ -288,6 +331,20 @@ describe('MoneyPilot routes and authentication', () => {
     await vi.waitFor(() => expect(currentUrl()).toBe('/login'));
     expect(api.updateUser).toHaveBeenCalledExactlyOnceWith({ password });
     expect(api.signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
+  });
+
+  it('does not apply a recovery grant to another session for the same user', async () => {
+    const auth = TestBed.inject(AuthService);
+    await auth.ready;
+    emit('PASSWORD_RECOVERY', recoverySession);
+    expect(auth.needsPasswordReset()).toBe(true);
+    emit('SIGNED_IN', {
+      ...verified,
+      access_token: 'mock.' + btoa(JSON.stringify({ session_id: 'normal-session' })) + '.mock',
+    });
+    expect(auth.needsPasswordReset()).toBe(false);
+    await expect(auth.resetPassword(password)).rejects.toMatchObject({ code: 'otp_expired' });
+    expect(api.updateUser).not.toHaveBeenCalled();
   });
 
   it('handles unknown routes', async () => {

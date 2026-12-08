@@ -12,7 +12,7 @@ const copy = {
   signup: ['Create your account', 'Get started with a free MoneyPilot account.', 'Sign up'],
   verify: [
     'Check your inbox',
-    'Open the verification link in your email to activate your account.',
+    'Open the verification link in the same browser where you signed up or requested a resend.',
     'Resend verification email',
   ],
   forgot: [
@@ -131,7 +131,7 @@ export class AuthPage implements OnInit, OnDestroy {
         case 'forgot':
           await this.auth.forgotPassword(address);
           this.status.set(
-            'If there’s an account for this address, a password reset email is on its way.',
+            'If there’s an account for this address, a password reset email is on its way. Open the link in this same browser.',
           );
           break;
         case 'reset':
@@ -172,9 +172,13 @@ export class AuthPage implements OnInit, OnDestroy {
 
   private async handleCallback() {
     const snapshot = this.route.snapshot;
-    const params = new URLSearchParams(snapshot.fragment ?? '');
-    for (const key of snapshot.queryParamMap.keys) {
-      params.set(key, snapshot.queryParamMap.get(key) ?? '');
+    const params = new URLSearchParams();
+    for (const key of ['code', 'sb_flow_id', 'error', 'error_code']) {
+      for (const value of snapshot.queryParamMap.getAll(key)) params.append(key, value);
+    }
+    const fragment = new URLSearchParams(snapshot.fragment ?? '');
+    for (const key of ['error', 'error_code']) {
+      if (fragment.has(key) && !params.has(key)) params.set(key, fragment.get(key)!);
     }
     this.location.replaceState('/auth/callback');
     try {

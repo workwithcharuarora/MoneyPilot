@@ -4,8 +4,21 @@ import { SupabaseService } from '../supabase/supabase.service';
 
 const siteOrigin = 'https://moneypilot-finance.netlify.app';
 const resendDelay = 60_000;
-const recoveryKey = 'moneypilot-recovery';
+const recoveryKey = 'moneypilot-recovery-session';
 const recoveryWindow = 15 * 60_000;
+
+type RecoveryGrant = { sessionId: string; expires: number };
+
+function sessionId(session: Session | null): string | undefined {
+  try {
+    const payload = session?.access_token.split('.')[1];
+    if (!payload) return;
+    const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof claims.session_id === 'string' ? claims.session_id : undefined;
+  } catch {
+    return;
+  }
+}
 
 export class AuthFlowError extends Error {
   constructor(readonly code: string) {
@@ -24,9 +37,10 @@ export class AuthService {
   private readonly resending = new Set<string>();
   readonly configured = this.supabase.configured;
   readonly loading = this.restoring.asReadonly();
-  readonly needsPasswordReset = computed(
-    () => !!this.session() && this.recovery()?.userId === this.session()?.user.id,
-  );
+  readonly needsPasswordReset = computed(() => {
+    const grant = this.recovery();
+    return !!grant && grant.sessionId === sessionId(this.session());
+  });
   readonly signedIn = computed(
     () => !!this.session()?.user.email_confirmed_at && !this.needsPasswordReset(),
   );
@@ -49,6 +63,10 @@ export class AuthService {
       const { data } = this.auth.onAuthStateChange((event, session) => {
         if (event === 'INITIAL_SESSION' && changed) return;
         if (event !== 'INITIAL_SESSION') changed = true;
+        if (event === 'PASSWORD_RECOVERY') {
+          const id = sessionId(session);
+          if (id) this.setRecovery({ sessionId: id, expires: Date.now() + recoveryWindow });
+        }
         if (event === 'SIGNED_OUT') this.setRecovery(null);
         this.session.set(session);
       });
@@ -144,26 +162,25 @@ export class AuthService {
   }
 
   private async verifyLink(params: URLSearchParams): Promise<'email' | 'recovery'> {
-    const token_hash = params.get('token_hash');
-    const type = params.get('type');
-    if (
-      params.has('error') ||
-      params.has('error_code') ||
-      !token_hash ||
-      (type !== 'email' && type !== 'recovery')
-    ) {
-      throw new AuthFlowError('otp_expired');
+    if (params.has('error') || params.has('error_code')) {
+      throw new AuthFlowError(
+        params.get('error_code') === 'otp_expired' ? 'otp_expired' : 'invalid_callback',
+      );
     }
-    const { data, error } = await this.auth.verifyOtp({ token_hash, type });
-    if (error) throw error;
-    if (!data.session?.user.email_confirmed_at) throw new AuthFlowError('otp_expired');
-    this.setRecovery(
-      type === 'recovery'
-        ? { userId: data.session.user.id, expires: Date.now() + recoveryWindow }
-        : null,
+    const code = params.get('code');
+    if (!code || params.getAll('code').length !== 1) throw new AuthFlowError('invalid_callback');
+
+    // The SDK emits PASSWORD_RECOVERY only after exchanging a code with the
+    // verifier from resetPasswordForEmail. URL parameters cannot grant recovery.
+    const flowId = params.get('sb_flow_id');
+    const { data, error } = await this.auth.exchangeCodeForSession(
+      code,
+      flowId === null ? undefined : { flowId },
     );
+    if (error) throw error;
+    if (!data.session?.user.email_confirmed_at) throw new AuthFlowError('email_not_confirmed');
     this.session.set(data.session);
-    return type;
+    return this.needsPasswordReset() ? 'recovery' : 'email';
   }
 
   async resetPassword(password: string) {
@@ -176,19 +193,22 @@ export class AuthService {
     await this.signOut();
   }
 
-  private readRecovery(): { userId: string; expires: number } | null {
+  private readRecovery(): RecoveryGrant | null {
     try {
-      return JSON.parse(sessionStorage.getItem(recoveryKey) ?? 'null');
+      const grant = JSON.parse(localStorage.getItem(recoveryKey) ?? 'null');
+      return typeof grant?.sessionId === 'string' && typeof grant.expires === 'number'
+        ? grant
+        : null;
     } catch {
       return null;
     }
   }
 
-  private setRecovery(grant: ReturnType<AuthService['readRecovery']>) {
+  private setRecovery(grant: RecoveryGrant | null) {
     this.recovery.set(grant);
     try {
-      if (grant) sessionStorage.setItem(recoveryKey, JSON.stringify(grant));
-      else sessionStorage.removeItem(recoveryKey);
+      if (grant) localStorage.setItem(recoveryKey, JSON.stringify(grant));
+      else localStorage.removeItem(recoveryKey);
     } catch {
       // Recovery remains available in this tab until reload.
     }
@@ -211,7 +231,14 @@ export function authErrorMessage(error: unknown): string {
       return 'Registration is temporarily unavailable. Email verification must be enabled.';
     case 'over_email_send_rate_limit':
     case 'over_request_rate_limit':
-      return 'Too many requests. Wait a minute and try again.';
+      return 'Too many requests. Try again later.';
+    case 'pkce_code_verifier_not_found':
+    case 'bad_code_verifier':
+      return 'Open the link in the same browser, profile, and site where you requested it. If you confirmed your email, try logging in. For a password reset, request a new link from this browser.';
+    case 'invalid_callback':
+      return 'This email link is invalid. If you already confirmed your email, try logging in. Otherwise, request a new link.';
+    case 'flow_state_expired':
+    case 'flow_state_not_found':
     case 'otp_expired':
     case 'session_not_found':
     case 'refresh_token_not_found':

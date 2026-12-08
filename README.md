@@ -58,15 +58,11 @@ The public landing page is at `/`. Auth routes are `/login`, `/registration` (al
 
 1. In Supabase Authentication, enable the Email provider and **Confirm email**. Set the Site URL to `https://moneypilot-finance.netlify.app`.
 2. Add `https://moneypilot-finance.netlify.app/auth/callback` to the redirect allowlist. For local development, also allow `http://localhost:4200/auth/callback`.
-3. In **Authentication → Email Templates**, set the confirmation and password recovery link targets as shown below. The app supplies the full callback URL through `RedirectTo` and validates these single-use token hashes with Supabase. The URL fragment keeps the token out of hosting request logs. Keep email-provider click tracking off for these links.
+3. Use the default confirmation and recovery email templates. Supabase verifies its default email link and redirects to `/auth/callback?code=…`. MoneyPilot exchanges the code using the Supabase SDK. Password reset requires the SDK’s verified recovery session.
+4. On Free with default SMTP, use an email address belonging to the Supabase project’s organization team. Supabase limits built-in email delivery to team addresses and currently applies a shared two-email-per-hour limit per project. Signup, resend, and recovery share that capacity. MoneyPilot also applies a 60-second verification resend cooldown in the current tab. [Supabase default SMTP limits](https://supabase.com/docs/guides/auth/auth-smtp)
+5. In Netlify, provide `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as build environment variables. The app uses the canonical Netlify callback outside loopback development.
 
-   | Template | Link target |
-   | --- | --- |
-   | Confirm signup | `{{ .RedirectTo }}#token_hash={{ .TokenHash }}&amp;type=email` |
-   | Reset password | `{{ .RedirectTo }}#token_hash={{ .TokenHash }}&amp;type=recovery` |
-
-4. Configure custom SMTP and Supabase Auth email rate limits before accepting external accounts. The app adds a 60-second resend cooldown per address in the current tab. Supabase enforces the server-side limits.
-5. In Netlify, provide `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as build environment variables. The feature branch uses the canonical production callback outside loopback development, so use localhost and a test Supabase project for live auth verification before release.
+Open each link on the same site origin and in the same browser profile that requested it. A different browser or a cleared profile lacks the local PKCE verifier. Supabase may have already confirmed your signup address, so try logging in if the exchange fails. For password recovery, request a fresh link from the browser where you plan to open it. Older pending links can lose their verifier when a newer email flow starts.
 
 ## UI and accessibility
 
