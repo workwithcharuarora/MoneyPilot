@@ -5,10 +5,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
   template: `<section class="placeholder wrap">
     <p class="eyebrow">MONEYPILOT · FOUNDATION</p>
     <h1>{{ route.snapshot.data['heading'] }}</h1>
-    <p>
-      This page is ready for a future implementation. No authentication or financial data processing
-      is available yet.
-    </p>
+    <p>This page is ready for a future implementation. Financial data processing is unavailable.</p>
     <a class="button" routerLink="/">Back to MoneyPilot <span aria-hidden="true">↗</span></a>
   </section>`,
 })

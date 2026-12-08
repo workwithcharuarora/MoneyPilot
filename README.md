@@ -1,6 +1,6 @@
 # MoneyPilot — Track Today. Plan Tomorrow.
 
-A free, public, multi-user personal finance application. This branch delivers **Task 1: project foundation only**. It is not ready to accept customer information.
+A free, public, multi-user personal finance application. Milestone 2, Task 01 enables email/password authentication. Financial modules remain previews.
 
 ## Requirements and local development
 
@@ -17,7 +17,7 @@ npm run build
 npm test
 ```
 
-Production output: `frontend/dist/frontend/browser`. A future web host must rewrite application routes to `index.html`. No hosting or production deployment is configured in this task.
+Netlify builds from `frontend` and publishes `dist/frontend/browser`. The root `netlify.toml` rewrites application routes to `index.html` for direct links and reloads.
 
 ## Public environment configuration
 
@@ -30,7 +30,7 @@ SUPABASE_PUBLISHABLE_KEY=sb_publishable_your_public_key
 
 The `prestart`, `prebuild` and `pretest` hooks generate ignored `frontend/src/environments/environment.generated.ts`. CI may supply the same two environment variables directly. The generator uses an explicit allowlist, requires paired values, HTTPS and a publishable key prefix. It never serializes other environment variables. `.env` supports simple unquoted `KEY=value` entries.
 
-**Both values are public and become part of the browser bundle.** Never put passwords, service-role/secret keys, JWT signing secrets or database connection strings in frontend configuration. The reusable, lazy `SupabaseService` fails clearly if used without configuration. Session persistence, automatic refresh and URL session detection are disabled. No component invokes it and no backend requests are made by the foundation.
+**Both values are public and become part of the browser bundle.** Never put passwords, service-role/secret keys, JWT signing secrets or database connection strings in frontend configuration. The browser client persists sessions and automatically refreshes tokens. MoneyPilot handles email links explicitly through `/auth/callback`. With blank values, the public landing page works and auth forms report that authentication is unavailable.
 
 ## Structure
 
@@ -52,20 +52,32 @@ supabase/
   functions/              Reserved; no Edge Functions
 ```
 
-Routes: `/`, `/login`, `/registration`, `/onboarding`, `/dashboard`, `/accounts`, `/transactions`, `/budgets`, `/bills`, `/goals`, `/reports`, `/settings`. Unknown paths display a not-found page. Route titles are provided. The workspace shell is publicly accessible as a clearly labelled preview: it is **not** an authorization boundary. Implement authentication and route guards in a future task before enabling real data.
+The public landing page is at `/`. Auth routes are `/login`, `/registration` (alias `/signup`), `/verify-email`, `/forgot-password`, `/reset-password` and `/auth/callback`. Guests opening onboarding or a workspace route are sent to login with an internal return URL.
+
+## Supabase and Netlify setup
+
+1. In Supabase Authentication, enable the Email provider and **Confirm email**. Set the Site URL to `https://moneypilot-finance.netlify.app`.
+2. Add `https://moneypilot-finance.netlify.app/auth/callback` to the redirect allowlist. For local development, also allow `http://localhost:4200/auth/callback`.
+3. In **Authentication → Email Templates**, set the confirmation and password recovery link targets as shown below. The app supplies the full callback URL through `RedirectTo` and validates these single-use token hashes with Supabase. The URL fragment keeps the token out of hosting request logs. Keep email-provider click tracking off for these links.
+
+   | Template | Link target |
+   | --- | --- |
+   | Confirm signup | `{{ .RedirectTo }}#token_hash={{ .TokenHash }}&amp;type=email` |
+   | Reset password | `{{ .RedirectTo }}#token_hash={{ .TokenHash }}&amp;type=recovery` |
+
+4. Configure custom SMTP and Supabase Auth email rate limits before accepting external accounts. The app adds a 60-second resend cooldown per address in the current tab. Supabase enforces the server-side limits.
+5. In Netlify, provide `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as build environment variables. The feature branch uses the canonical production callback outside loopback development, so use localhost and a test Supabase project for live auth verification before release.
 
 ## UI and accessibility
 
-The landing page includes a labelled illustrative dashboard, features, planned how-it-works flow, privacy information, native expandable FAQs and registration links. Registration and login are explanatory placeholders, not forms. All financial amounts are fictional. No analytics, external fonts, customer information or bank integrations are included.
+The landing page includes a labelled illustrative dashboard, features, planned how-it-works flow, privacy information, native expandable FAQs and registration links. All financial amounts are fictional. No analytics, external fonts, customer information or bank integrations are included.
 
 Responsive grids and navigation support mobile and desktop. The UI uses semantic landmarks, labelled navigation/theme controls, visible focus, a keyboard skip link, native details/summary, reduced-motion support and light/dark colors. System theme changes are applied live; explicit preferences are stored locally with a storage-denied fallback. Manual assistive-technology review remains advisable before production.
 
-## Supabase scope
+## Data scope
 
-`supabase/config.toml` follows the Supabase local project structure. Authentication, Storage and Edge Runtime are disabled locally for this foundation. No remote project is linked, no tables/migrations/policies/buckets/functions have been created, and no database commands were run. Future multi-user data work must implement and test per-user row-level security before storing financial information.
+Client-side guards control navigation. Future financial tables must enforce and test per-user row-level security in Supabase. This milestone requires no database migrations.
 
-The current CLI attempted to create `/home/agent/.supabase` and failed because that home directory is read-only. An older CLI installation also failed. The project structure was therefore added manually; TOML syntax was checked, but CLI startup/configuration compatibility and Docker services were not validated in this environment.
+## Validation
 
-## Validation and review
-
-See `docs/task-1-report.md` for exact check results, environment limitations and the complete file inventory. The branch is `feat/project-foundation`; do not merge without review. No production deployment was performed.
+Run `npm ci`, `npm run build` and `npm test` from `frontend`. Angular tests use mocked Supabase responses and do not need real user records. Foundation details are in `docs/task-1-report.md`.

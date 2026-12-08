@@ -13,7 +13,12 @@ export class SupabaseService {
       environment.supabaseUrl,
       environment.supabasePublishableKey,
       {
-        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: false,
+          flowType: 'pkce',
+        },
       },
     ));
   }
