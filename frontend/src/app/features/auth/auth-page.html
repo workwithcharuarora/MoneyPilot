@@ -1,0 +1,118 @@
+<section class="auth-card" aria-labelledby="auth-heading">
+  <h1 id="auth-heading">
+    {{ callbackFailed() ? 'Link couldn’t be verified' : copy[0] }}
+  </h1>
+  @if (!callbackFailed()) {
+    <p [attr.role]="mode === 'callback' ? 'status' : null">{{ copy[1] }}</p>
+  }
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  }
+  @if (status()) {
+    <p class="feedback" role="status">{{ status() }}</p>
+  }
+  @if (mode !== 'callback' && !auth.configured) {
+    <p class="error" role="status">Authentication is unavailable on this site.</p>
+  }
+  @if (mode === 'reset' && auth.loading()) {
+    <p role="status">Checking your recovery session…</p>
+  } @else if (mode === 'reset' && !auth.needsPasswordReset()) {
+    <p role="status">Open a password reset email to continue.</p>
+    <a routerLink="/forgot-password">Request a new reset link</a>
+  } @else if (mode !== 'callback') {
+    <form [formGroup]="form" (ngSubmit)="submit()" [attr.aria-busy]="busy()" novalidate>
+      @if (mode === 'signup') {
+        <div class="field">
+          <label for="auth-name">Full name</label>
+          <input
+            id="auth-name"
+            formControlName="name"
+            autocomplete="name"
+            required
+            maxlength="120"
+            [attr.aria-invalid]="invalid('name')"
+            [attr.aria-describedby]="invalid('name') ? 'name-error' : null"
+          />
+          @if (invalid('name')) {
+            <span class="error" id="name-error">Enter your full name.</span>
+          }
+        </div>
+      }
+      @if (mode !== 'reset') {
+        <div class="field">
+          <label for="auth-email">Email address</label>
+          <input
+            id="auth-email"
+            type="email"
+            formControlName="email"
+            autocomplete="email"
+            autocapitalize="off"
+            spellcheck="false"
+            required
+            maxlength="254"
+            [attr.aria-invalid]="invalid('email')"
+            [attr.aria-describedby]="invalid('email') ? 'email-error' : null"
+          />
+          @if (invalid('email')) {
+            <span class="error" id="email-error">Enter a valid email address.</span>
+          }
+        </div>
+      }
+      @if (mode === 'login' || mode === 'signup' || mode === 'reset') {
+        <div class="field">
+          <label for="auth-password">{{ mode === 'reset' ? 'New password' : 'Password' }}</label>
+          <input
+            id="auth-password"
+            type="password"
+            formControlName="password"
+            required
+            [autocomplete]="mode === 'login' ? 'current-password' : 'new-password'"
+            [attr.aria-invalid]="invalid('password')"
+            [attr.aria-describedby]="
+              mode !== 'login' || invalid('password') ? 'password-help' : null
+            "
+          />
+          @if (mode !== 'login' || invalid('password')) {
+            <span id="password-help" [class.error]="invalid('password')">
+              {{ mode === 'login' ? 'Enter your password.' : 'Use at least 8 characters.' }}
+            </span>
+          }
+          @if (mode === 'login') {
+            <a class="forgot" routerLink="/forgot-password">Forgot password?</a>
+          }
+        </div>
+      }
+      <button
+        class="button"
+        type="submit"
+        [disabled]="busy() || !auth.configured || (mode === 'verify' && wait() > 0)"
+      >
+        {{
+          busy()
+            ? 'Please wait…'
+            : mode === 'verify' && wait() > 0
+              ? 'Resend in ' + wait() + 's'
+              : copy[2]
+        }}
+      </button>
+      @if (mode === 'reset') {
+        <button class="secondary" type="button" [disabled]="busy()" (click)="leaveRecovery()">
+          Request a new reset link
+        </button>
+      }
+    </form>
+  }
+  @if (mode === 'login') {
+    <p class="auth-links">
+      New to MoneyPilot? <a routerLink="/registration" [queryParams]="returnQuery">Sign up</a>
+    </p>
+  } @else if (mode === 'signup' || mode === 'verify' || mode === 'forgot') {
+    <p class="auth-links"><a routerLink="/login" [queryParams]="returnQuery">Back to log in</a></p>
+  } @else if (callbackFailed()) {
+    <p class="auth-links">
+      <a routerLink="/login">Log in</a>
+      <a routerLink="/verify-email">Request a verification email</a>
+      <a routerLink="/forgot-password">Request a password reset link</a>
+    </p>
+  }
+</section>
