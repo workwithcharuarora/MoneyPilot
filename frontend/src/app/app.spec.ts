@@ -24,6 +24,7 @@ describe('MoneyPilot routes and authentication', () => {
     getSession: vi.fn(),
     signUp: vi.fn(),
     signInWithPassword: vi.fn(),
+    signInWithOAuth: vi.fn(),
     resend: vi.fn(),
     exchangeCodeForSession: vi.fn(),
     resetPasswordForEmail: vi.fn(),
@@ -37,6 +38,7 @@ describe('MoneyPilot routes and authentication', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     localStorage.clear();
+    sessionStorage.clear();
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,
       value: () => ({ matches: false, addEventListener: () => {} }),
@@ -237,7 +239,105 @@ describe('MoneyPilot routes and authentication', () => {
     await vi.waitFor(() => expect(currentUrl()).toMatch(/^\/verify-email/));
   });
 
+  const googleSession = {
+    ...verified,
+    user: { ...verified.user, app_metadata: { provider: 'google' } },
+  };
+  const oauthStarted = { data: { url: 'https://auth.example.test/authorize' }, error: null };
+
+  function googleButton(harness: RouterTestingHarness) {
+    return harness.routeNativeElement!.querySelector<HTMLButtonElement>('.google-button')!;
+  }
+
+  it.each(['/login', '/registration'])('starts Google OAuth from %s only once', async (url) => {
+    api.signInWithOAuth.mockResolvedValue(oauthStarted);
+    const harness = await navigate(url);
+    expect(googleButton(harness).textContent).toContain('Continue with Google');
+    googleButton(harness).click();
+    googleButton(harness).click();
+    fill(harness, { email, password }).dispatchEvent(new Event('submit'));
+    expect(api.signInWithOAuth).toHaveBeenCalledExactlyOnceWith({
+      provider: 'google',
+      options: { redirectTo: window.location.origin + '/auth/callback?source=google' },
+    });
+    expect(api.signInWithPassword).not.toHaveBeenCalled();
+    expect(api.signUp).not.toHaveBeenCalled();
+    harness.detectChanges();
+    expect(googleButton(harness).disabled).toBe(true);
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    harness.detectChanges();
+    expect(googleButton(harness).disabled).toBe(false);
+  });
+
+  it('preserves the guarded destination through the Google PKCE callback', async () => {
+    api.signInWithOAuth.mockResolvedValue(oauthStarted);
+    api.exchangeCodeForSession.mockResolvedValue(response(googleSession));
+    const harness = await navigate('/transactions?view=recent#summary');
+    googleButton(harness).click();
+    await harness.navigateByUrl('/auth/callback?source=google&code=fixture-code');
+    await vi.waitFor(() => expect(currentUrl()).toBe('/transactions?view=recent#summary'));
+    expect(api.exchangeCodeForSession).toHaveBeenCalledExactlyOnceWith('fixture-code', undefined);
+    expect(TestBed.inject(AuthService).signedIn()).toBe(true);
+    expect(TestBed.inject(Location).path(true)).not.toContain('fixture-code');
+    expect(sessionStorage.getItem('moneypilot-google-return')).toBeNull();
+  });
+
+  it.each([
+    ['https://external.test', Date.now() + 60_000],
+    ['/reports', 0],
+  ])('uses the dashboard for an unsafe or expired Google destination', async (path, expires) => {
+    sessionStorage.setItem('moneypilot-google-return', JSON.stringify({ path, expires }));
+    api.exchangeCodeForSession.mockResolvedValue(response(googleSession));
+    await navigate('/auth/callback?source=google&code=fixture-code');
+    await vi.waitFor(() => expect(currentUrl()).toBe('/dashboard'));
+  });
+
+  it('restores a saved Google session before protected navigation', async () => {
+    api.getSession.mockResolvedValue(response(googleSession));
+    const harness = await navigate('/accounts');
+    expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Accounts');
+    expect(TestBed.inject(AuthService).signedIn()).toBe(true);
+    expect(api.exchangeCodeForSession).not.toHaveBeenCalled();
+  });
+
+  it('shows a retryable Google initiation error without exposing the vendor message', async () => {
+    api.signInWithOAuth.mockResolvedValue({ error: { message: 'private vendor details' } });
+    const harness = await navigate('/login');
+    googleButton(harness).click();
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(harness.routeNativeElement?.querySelector('[role="alert"]')?.textContent).toContain(
+        'We couldn’t complete Google sign-in',
+      );
+    });
+    expect(googleButton(harness).disabled).toBe(false);
+    expect(harness.routeNativeElement?.textContent).not.toContain('private vendor details');
+  });
+
+  it.each([
+    ['error=access_denied&error_description=private', null, 'canceled'],
+    ['code=fixture-code', 'flow_state_expired', 'expired'],
+    ['code=first&code=second', null, 'invalid'],
+  ])('handles Google callback errors and offers a safe retry', async (query, code, message) => {
+    if (code) api.exchangeCodeForSession.mockResolvedValue({ error: { code } });
+    const harness = await navigate('/auth/callback?source=google&' + query);
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(harness.routeNativeElement?.querySelector('[role="alert"]')?.textContent).toContain(
+        message,
+      );
+    });
+    if (!code) expect(api.exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(harness.routeNativeElement?.textContent).not.toContain('private');
+    expect(TestBed.inject(Location).path(true)).toBe('/auth/callback');
+    expect(TestBed.inject(AuthService).signedIn()).toBe(false);
+  });
+
   it('exchanges the default verification code and replaces the callback route', async () => {
+    sessionStorage.setItem(
+      'moneypilot-google-return',
+      JSON.stringify({ path: '/reports', expires: Date.now() + 60_000 }),
+    );
     api.exchangeCodeForSession.mockResolvedValue(response(verified));
     await navigate('/auth/callback?code=synthetic');
     await vi.waitFor(() => expect(currentUrl()).toBe('/dashboard'));
