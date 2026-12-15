@@ -1,6 +1,6 @@
 # MoneyPilot — Track Today. Plan Tomorrow.
 
-A free, public, multi-user personal finance application. Milestone 2, Task 01 enables email/password authentication. Financial modules remain previews.
+A free, public, multi-user personal finance application. Milestone 2 supports email/password authentication and Google sign-in. Financial modules remain previews.
 
 ## Requirements and local development
 
@@ -60,9 +60,17 @@ The public landing page is at `/`. Auth routes are `/login`, `/registration` (al
 2. Add `https://moneypilot-finance.netlify.app/auth/callback` to the redirect allowlist. For local development, also allow `http://localhost:4200/auth/callback`.
 3. Use the default confirmation and recovery email templates. Supabase verifies its default email link and redirects to `/auth/callback?code=…`. MoneyPilot exchanges the code using the Supabase SDK. Password reset requires the SDK’s verified recovery session.
 4. On Free with default SMTP, use an email address belonging to the Supabase project’s organization team. Supabase limits built-in email delivery to team addresses and currently applies a shared two-email-per-hour limit per project. Signup, resend, and recovery share that capacity. MoneyPilot also applies a 60-second verification resend cooldown in the current tab. [Supabase default SMTP limits](https://supabase.com/docs/guides/auth/auth-smtp)
-5. In Netlify, provide `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as build environment variables. The app uses the canonical Netlify callback outside loopback development.
+5. In Netlify, provide `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as build environment variables. Email flows use the canonical Netlify callback outside loopback development.
 
 Open each link on the same site origin and in the same browser profile that requested it. A different browser or a cleared profile lacks the local PKCE verifier. Supabase may have already confirmed your signup address, so try logging in if the exchange fails. For password recovery, request a fresh link from the browser where you plan to open it. Older pending links can lose their verifier when a newer email flow starts.
+
+### Google sign-in
+
+- In Supabase Authentication, keep Google enabled. Allow `https://moneypilot-finance.netlify.app/auth/callback?source=google` in Redirect URLs. For local or review testing, allow the matching origin’s `/auth/callback?source=google` URL. Google OAuth returns to the same origin that started the flow so the browser can exchange the PKCE code.
+- In Google Cloud, the authorized redirect URI is the Supabase provider callback (`https://<project-ref>.supabase.co/auth/v1/callback` for the standard hosted project). Keep the Google client secret in the Supabase provider settings. The browser uses only the existing Supabase public configuration.
+- Supabase handles automatic linking using provider-verified email and removes unconfirmed identities when applicable. MoneyPilot leaves linking to Supabase and performs no email-based profile lookup or creation. Future financial records and any one-per-user profile must use the Supabase user ID and ownership policies based on `auth.uid()`. [Supabase identity linking](https://supabase.com/docs/guides/auth/identities#how-auth-links-identities)
+
+For a live check on an allowed origin, start from a protected route, sign in with the configured Google test account, and confirm that the app returns to that route. Reload to check session persistence and test logout, cancellation, and a mobile browser. For a verified email account with the same Google address, check that Supabase attaches the Google identity to the existing user ID.
 
 ## UI and accessibility
 

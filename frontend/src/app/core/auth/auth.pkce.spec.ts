@@ -59,7 +59,7 @@ describe('Supabase SDK default email redirects', () => {
         await auth.forgotPassword('person@example.test');
       }
       expect(await auth.confirmLink(new URLSearchParams('code=fixture-code'))).toBe(
-        operation === 'signup' ? 'email' : 'recovery',
+        operation === 'signup' ? 'signed-in' : 'recovery',
       );
       expect(auth.needsPasswordReset()).toBe(operation === 'recover');
       expect(authFetch).toHaveBeenCalledTimes(2);

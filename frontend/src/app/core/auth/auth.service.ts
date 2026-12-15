@@ -45,7 +45,7 @@ export class AuthService {
     () => !!this.session()?.user.email_confirmed_at && !this.needsPasswordReset(),
   );
   readonly ready: Promise<void>;
-  private callback?: Promise<'email' | 'recovery'>;
+  private callback?: Promise<'signed-in' | 'recovery'>;
 
   constructor() {
     this.ready = this.restore();
@@ -110,6 +110,18 @@ export class AuthService {
     this.session.set(data.session);
   }
 
+  async signInWithGoogle() {
+    // The verifier stays on the origin that starts OAuth.
+    const redirectTo = new URL('/auth/callback', window.location.origin);
+    redirectTo.searchParams.set('source', 'google');
+    const { data, error } = await this.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: redirectTo.href },
+    });
+    if (error) throw error;
+    if (!data.url) throw new AuthFlowError('google_redirect_unavailable');
+  }
+
   async signOut() {
     const { error } = await this.auth.signOut({ scope: 'local' });
     if (error) throw error;
@@ -161,10 +173,14 @@ export class AuthService {
     return this.callback;
   }
 
-  private async verifyLink(params: URLSearchParams): Promise<'email' | 'recovery'> {
+  private async verifyLink(params: URLSearchParams): Promise<'signed-in' | 'recovery'> {
     if (params.has('error') || params.has('error_code')) {
       throw new AuthFlowError(
-        params.get('error_code') === 'otp_expired' ? 'otp_expired' : 'invalid_callback',
+        params.get('error_code') === 'otp_expired'
+          ? 'otp_expired'
+          : params.get('error') === 'access_denied' && !params.has('error_code')
+            ? 'access_denied'
+            : 'invalid_callback',
       );
     }
     const code = params.get('code');
@@ -180,7 +196,7 @@ export class AuthService {
     if (error) throw error;
     if (!data.session?.user.email_confirmed_at) throw new AuthFlowError('email_not_confirmed');
     this.session.set(data.session);
-    return this.needsPasswordReset() ? 'recovery' : 'email';
+    return this.needsPasswordReset() ? 'recovery' : 'signed-in';
   }
 
   async resetPassword(password: string) {
@@ -215,6 +231,27 @@ export class AuthService {
   }
 }
 
+export function googleErrorMessage(error: unknown): string {
+  switch (authErrorCode(error)) {
+    case 'auth_unavailable':
+      return authErrorMessage(error);
+    case 'access_denied':
+    case 'user_cancelled':
+      return 'Google sign-in was canceled or access was denied. You can try again or log in with email.';
+    case 'pkce_code_verifier_not_found':
+    case 'bad_code_verifier':
+    case 'flow_state_expired':
+    case 'flow_state_not_found':
+    case 'session_not_found':
+    case 'refresh_token_not_found':
+      return 'Your Google sign-in attempt has expired or started in another browser. Start again in this browser.';
+    case 'invalid_callback':
+      return 'The Google sign-in response was invalid. Start again from MoneyPilot.';
+    default:
+      return 'We couldn’t complete Google sign-in. Try again or log in with email.';
+  }
+}
+
 export function authErrorCode(error: unknown): string {
   return (error as { code?: string } | null)?.code ?? '';
 }
@@ -235,6 +272,7 @@ export function authErrorMessage(error: unknown): string {
     case 'pkce_code_verifier_not_found':
     case 'bad_code_verifier':
       return 'Open the link in the same browser, profile, and site where you requested it. If you confirmed your email, try logging in. For a password reset, request a new link from this browser.';
+    case 'access_denied':
     case 'invalid_callback':
       return 'This email link is invalid. If you already confirmed your email, try logging in. Otherwise, request a new link.';
     case 'flow_state_expired':
