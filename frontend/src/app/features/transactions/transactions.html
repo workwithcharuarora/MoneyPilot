@@ -1,0 +1,358 @@
+<section class="finance" aria-labelledby="transactions-title">
+  <header class="heading">
+    <h1 id="transactions-title">Transactions</h1>
+    <button
+      class="button"
+      type="button"
+      [disabled]="!loaded() || busy() || !hasActiveAccounts()"
+      (click)="open(null)"
+    >
+      Add transaction
+    </button>
+  </header>
+  @if (loading()) {
+    <p role="status">Loading transactions…</p>
+  }
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+    <button class="secondary" type="button" [disabled]="loading() || busy()" (click)="load()">
+      Refresh transactions
+    </button>
+  }
+  @if (status()) {
+    <p class="feedback" role="status">{{ status() }}</p>
+  }
+  @if (loaded() && !activeAccounts().length && !editing()) {
+    <p>
+      Add an active account before recording transactions.
+      <a class="button small" routerLink="/accounts" [queryParams]="{ new: 1 }">Add account</a>
+    </p>
+  }
+  @if (showingForm() && editing() && !activeAccounts().length) {
+    <p class="feedback">
+      This transaction’s currency has no active account. Its history can still be voided or deleted
+      where allowed.
+    </p>
+  }
+  @if (showingForm() && loaded() && activeAccounts().length) {
+    <section class="panel" aria-labelledby="transaction-form-title">
+      <h2 id="transaction-form-title">{{ editing() ? 'Edit transaction' : 'Add transaction' }}</h2>
+      <form (ngSubmit)="save()" #transactionForm="ngForm">
+        <div class="fields">
+          <label class="field"
+            ><span>Type</span
+            ><select name="kind" [(ngModel)]="kind" (change)="changeKind()">
+              @for (type of types; track type) {
+                <option [value]="type">{{ type }}</option>
+              }
+            </select></label
+          >
+          <label class="field"
+            ><span>{{ kind === 'transfer' ? 'From account' : 'Account' }}</span
+            ><select name="account" [(ngModel)]="account" (change)="destination = ''" required>
+              <option value="">Choose an account</option>
+              @for (item of activeAccounts(); track item.id) {
+                <option [value]="item.id">{{ item.name }} · {{ item.currency }}</option>
+              }
+            </select></label
+          >
+          @if (kind === 'transfer') {
+            <label class="field"
+              ><span>To account</span
+              ><select name="destination" [(ngModel)]="destination" required>
+                <option value="">Choose an account in the same currency</option>
+                @for (item of destinations(); track item.id) {
+                  <option [value]="item.id">{{ item.name }} · {{ item.currency }}</option>
+                }
+              </select></label
+            >
+          }
+          <label class="field"
+            ><span>Amount {{ source()?.currency }}</span
+            ><input name="amount" [(ngModel)]="amount" inputmode="decimal" required
+          /></label>
+          <label class="field"
+            ><span>Date (UTC)</span><input name="date" type="date" [(ngModel)]="date" required
+          /></label>
+          @if (kind !== 'transfer' && !splitRows.length) {
+            <label class="field"
+              ><span>Category</span
+              ><select name="category" [(ngModel)]="category" (change)="subcategory = ''">
+                <option value="">Uncategorized</option>
+                @for (item of categoryOptions(); track item.id) {
+                  <option [value]="item.id">{{ item.name }}</option>
+                }
+              </select></label
+            >
+            @if (subcategoryOptions(category).length) {
+              <label class="field"
+                ><span>Subcategory</span
+                ><select name="subcategory" [(ngModel)]="subcategory">
+                  <option value="">None</option>
+                  @for (item of subcategoryOptions(category); track item.id) {
+                    <option [value]="item.id">{{ item.name }}</option>
+                  }
+                </select></label
+              >
+            }
+          }
+        </div>
+        <label class="field"
+          ><span>Description</span
+          ><textarea
+            name="description"
+            [(ngModel)]="description"
+            rows="2"
+            maxlength="1000"
+          ></textarea>
+        </label>
+        @if (kind !== 'transfer') {
+          <fieldset>
+            <legend>Categories and splits</legend>
+            <div class="actions">
+              <label class="field"
+                ><span>New {{ kind }} category</span
+                ><input name="newCategory" [(ngModel)]="newCategory" maxlength="120"
+              /></label>
+              <button
+                class="secondary"
+                type="button"
+                [disabled]="busy() || !newCategory.trim()"
+                (click)="addCategory()"
+              >
+                Add category
+              </button>
+              <button
+                class="secondary"
+                type="button"
+                [disabled]="busy() || splitRows.length >= 50"
+                (click)="addSplit()"
+              >
+                Add split
+              </button>
+            </div>
+            @for (split of splitRows; track split; let index = $index) {
+              <fieldset>
+                <legend>Split {{ index + 1 }}</legend>
+                <div class="fields">
+                  <label class="field"
+                    ><span>Split amount</span
+                    ><input
+                      [name]="'splitAmount' + index"
+                      [(ngModel)]="split.amount"
+                      inputmode="decimal"
+                      required
+                  /></label>
+                  <label class="field"
+                    ><span>Split category</span
+                    ><select
+                      [name]="'splitCategory' + index"
+                      [(ngModel)]="split.category"
+                      (change)="split.subcategory = ''"
+                      required
+                    >
+                      <option value="">Choose a category</option>
+                      @for (item of categoryOptions(); track item.id) {
+                        <option [value]="item.id">{{ item.name }}</option>
+                      }
+                    </select></label
+                  >
+                  @if (subcategoryOptions(split.category).length) {
+                    <label class="field"
+                      ><span>Split subcategory</span
+                      ><select [name]="'splitSubcategory' + index" [(ngModel)]="split.subcategory">
+                        <option value="">None</option>
+                        @for (item of subcategoryOptions(split.category); track item.id) {
+                          <option [value]="item.id">{{ item.name }}</option>
+                        }
+                      </select></label
+                    >
+                  }
+                </div>
+                <button
+                  class="secondary"
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="splitRows.splice(index, 1)"
+                >
+                  Remove split {{ index + 1 }}
+                </button>
+              </fieldset>
+            }
+          </fieldset>
+        }
+        <div class="actions">
+          <button class="button" type="submit" [disabled]="busy() || transactionForm.invalid">
+            {{ busy() ? 'Please wait…' : 'Save transaction' }}
+          </button>
+          <button
+            class="secondary"
+            type="button"
+            [disabled]="busy()"
+            (click)="showingForm.set(false)"
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+    </section>
+  }
+  @if (confirmation(); as request) {
+    <section class="panel" aria-labelledby="remove-title">
+      <h2 id="remove-title">
+        {{ request.action === 'void' ? 'Void this transaction?' : 'Delete this transaction?' }}
+      </h2>
+      <p>
+        {{
+          request.action === 'void'
+            ? 'It will remain in history and stop affecting balances.'
+            : 'This removes the transaction and its split details from history.'
+        }}
+      </p>
+      <div class="actions">
+        <button class="button" type="button" [disabled]="busy()" (click)="confirmRemoval()">
+          Confirm {{ request.action }}
+        </button>
+        <button
+          class="secondary"
+          type="button"
+          [disabled]="busy()"
+          (click)="confirmation.set(null)"
+        >
+          Cancel
+        </button>
+      </div>
+    </section>
+  }
+  @if (loaded()) {
+    <section class="panel" aria-labelledby="history-title">
+      <h2 id="history-title">Transaction history</h2>
+      <form (ngSubmit)="applyFilters()">
+        <div class="fields">
+          <label class="field"
+            ><span>Search descriptions</span
+            ><input name="search" type="search" [(ngModel)]="filters.search" maxlength="120"
+          /></label>
+          <label class="field"
+            ><span>Type</span
+            ><select name="filterKind" [(ngModel)]="filters.kind">
+              <option value="">All types</option>
+              @for (type of types; track type) {
+                <option [value]="type">{{ type }}</option>
+              }
+            </select></label
+          >
+          <label class="field"
+            ><span>Account</span
+            ><select name="filterAccount" [(ngModel)]="filters.account">
+              <option value="">All accounts</option>
+              @for (item of accounts(); track item.id) {
+                <option [value]="item.id">{{ item.name }}</option>
+              }
+            </select></label
+          >
+          <label class="field"
+            ><span>From date</span><input name="from" type="date" [(ngModel)]="filters.from"
+          /></label>
+          <label class="field"
+            ><span>Through date</span><input name="to" type="date" [(ngModel)]="filters.to"
+          /></label>
+        </div>
+        <div class="actions">
+          <button class="secondary" type="submit" [disabled]="filtering() || busy()">
+            Apply filters
+          </button>
+        </div>
+      </form>
+      @if (filtering()) {
+        <p role="status">Loading history…</p>
+      }
+      @if (rows().length) {
+        <div class="table-scroll" tabindex="0" aria-label="Transaction history table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Date and description</th>
+                <th scope="col">Account</th>
+                <th scope="col">Category</th>
+                <th scope="col">Amount</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of rows(); track row.id) {
+                <tr>
+                  <td>{{ row.occurred_at.slice(0, 10) }}<br />{{ row.description || row.kind }}</td>
+                  <td>
+                    {{ accountName(row.account_id) }}
+                    @if (row.destination_account_id) {
+                      → {{ accountName(row.destination_account_id) }}
+                    }
+                  </td>
+                  <td>{{ categoryName(row) }}</td>
+                  <td class="amount">
+                    {{ label(row) }}<br /><small>{{ row.kind }} · {{ row.status }}</small>
+                  </td>
+                  <td>
+                    <div class="actions">
+                      @if (row.status !== 'void') {
+                        <button
+                          class="secondary"
+                          type="button"
+                          [disabled]="busy() || filtering()"
+                          (click)="open(row)"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          class="secondary"
+                          type="button"
+                          [disabled]="busy() || filtering()"
+                          (click)="confirmation.set({ transaction: row, action: 'void' })"
+                        >
+                          Void
+                        </button>
+                      }
+                      <button
+                        class="secondary"
+                        type="button"
+                        [disabled]="busy() || filtering()"
+                        (click)="confirmation.set({ transaction: row, action: 'delete' })"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button
+            class="secondary"
+            type="button"
+            [disabled]="filtering() || busy() || page() === 0"
+            (click)="loadHistory(page() - 1)"
+          >
+            Previous
+          </button>
+          <span aria-live="polite"
+            >{{ page() * pageSize + 1 }}–{{ page() * pageSize + rows().length }} of
+            {{ count() }}</span
+          >
+          <button
+            class="secondary"
+            type="button"
+            [disabled]="filtering() || busy() || (page() + 1) * pageSize >= count()"
+            (click)="loadHistory(page() + 1)"
+          >
+            Next
+          </button>
+        </div>
+      } @else if (historyLoaded() && !filtering()) {
+        <p>No transactions match these filters.</p>
+      }
+    </section>
+  }
+</section>

@@ -116,4 +116,19 @@ if denial=$(docker exec "$pg" wget -Y off -qO /dev/null \
 fi
 [[ "$denial" == *'403 Forbidden'* ]]
 [[ "$(sql -qAtc 'select count(*) from public.financial_accounts')" == 1 ]]
+account_id=$(sql -qAtc "select id from public.financial_accounts where name = 'API fixture'")
+fixture_payload=$(python3 -c 'import json,sys; print(json.dumps({"p_id":None,"p_version":None,"p_key":"10000000-0000-0000-0000-000000000099","p_kind":"income","p_account":sys.argv[1],"p_destination":None,"p_currency":"USD","p_amount":"101","p_date":"2026-02-02","p_description":"Synthetic API transaction","p_category":None,"p_subcategory":None,"p_splits":[]}))' "$account_id")
+rpc() {
+  docker exec "$pg" wget -Y off -qO- \
+    --header="Authorization: Bearer $fixture_token" --header='Content-Type: application/json' \
+    --post-data="$2" "http://127.0.0.1:3000/rpc/$1"
+}
+first_post=$(rpc save_finance_transaction "$fixture_payload")
+[[ -n "$first_post" && "$(rpc save_finance_transaction "$fixture_payload")" == "$first_post" ]]
+rpc finance_dashboard '{"p_start":"2026-02-01","p_end":"2026-03-01"}' | \
+  python3 -c 'import json,sys; assert json.load(sys.stdin)["monthly"][0]["income"]=="101"'
+docker exec "$pg" wget -Y off -qO- --header="Authorization: Bearer $fixture_token" \
+  'http://127.0.0.1:3000/account_balances?select=account_id,balance_minor%3A%3Atext' | \
+  python3 -c 'import json,sys; assert json.load(sys.stdin)[0]["balance_minor"]=="101"'
+echo 'Finance RPC writes, exact balance read, and dashboard totals passed through signed PostgREST.'
 echo 'GoTrue signup, backfill, linked identity, and signed PostgREST isolation passed.'

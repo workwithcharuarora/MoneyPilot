@@ -554,6 +554,9 @@ select {
   grid-template-columns: 230px 1fr;
   min-height: 100vh;
 }
+.app-shell > main {
+  min-width: 0;
+}
 .app-shell aside {
   border-right: 1px solid var(--line);
   padding: 30px 24px;

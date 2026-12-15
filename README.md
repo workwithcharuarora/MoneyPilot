@@ -1,6 +1,6 @@
 # MoneyPilot — Track Today. Plan Tomorrow.
 
-A free, public, multi-user personal finance application. Milestone 2 supports email/password authentication and Google sign-in. Financial modules remain previews.
+A free, public, multi-user personal finance application. Milestone 2 supports email/password authentication and Google sign-in. The finance MVP adds Accounts, Transactions, and Dashboard. See the [finance MVP guide](docs/finance-mvp.md) for rollout and verification.
 
 ## Requirements and local development
 

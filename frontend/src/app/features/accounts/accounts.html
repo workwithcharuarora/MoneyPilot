@@ -1,0 +1,147 @@
+<section class="finance" aria-labelledby="accounts-title">
+  <header class="heading">
+    <h1 id="accounts-title">Accounts</h1>
+    <button
+      class="button"
+      type="button"
+      [disabled]="!ready() || saving() || loading()"
+      (click)="open(null)"
+    >
+      Add account
+    </button>
+  </header>
+  @if (loading()) {
+    <p role="status">Loading accounts…</p>
+  }
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+    <button class="secondary" type="button" [disabled]="loading() || saving()" (click)="load()">
+      Refresh accounts
+    </button>
+  }
+  @if (status()) {
+    <p class="feedback" role="status">{{ status() }}</p>
+  }
+  @if (showingForm() && ready()) {
+    <section class="panel" aria-labelledby="account-form-title">
+      <h2 id="account-form-title">{{ editing() ? 'Edit account' : 'Add account' }}</h2>
+      <form (ngSubmit)="save()" #accountForm="ngForm">
+        <div class="fields">
+          <label class="field"
+            ><span>Account name</span
+            ><input name="name" [(ngModel)]="name" required maxlength="120"
+          /></label>
+          <label class="field"
+            ><span>Account type</span
+            ><select name="kind" [(ngModel)]="kind">
+              @for (type of kinds; track type) {
+                <option [value]="type">{{ type }}</option>
+              }
+            </select></label
+          >
+          <label class="field"
+            ><span>Currency</span
+            ><select name="currency" [(ngModel)]="currency" [disabled]="!!editing()" required>
+              @for (item of currencies(); track item.code) {
+                <option [value]="item.code">{{ item.code }}</option>
+              }
+            </select></label
+          >
+          <label class="field"
+            ><span>Opening balance</span
+            ><input
+              name="opening"
+              [(ngModel)]="opening"
+              required
+              inputmode="decimal"
+              aria-describedby="opening-help"
+            />
+            <small id="opening-help">Use a decimal point. A negative balance is allowed.</small>
+          </label>
+        </div>
+        <div class="actions">
+          <button
+            class="button"
+            type="submit"
+            [disabled]="saving() || loading() || accountForm.invalid"
+          >
+            {{ saving() ? 'Saving…' : 'Save account' }}
+          </button>
+          <button
+            class="secondary"
+            type="button"
+            [disabled]="saving()"
+            (click)="showingForm.set(false)"
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+    </section>
+  }
+  @if (archive(); as account) {
+    <section class="panel" aria-labelledby="archive-title">
+      <h2 id="archive-title">Archive {{ account.name }}?</h2>
+      <p>Its balance and transaction history will remain visible.</p>
+      <div class="actions">
+        <button class="button" type="button" [disabled]="saving()" (click)="confirmArchive()">
+          Confirm archive
+        </button>
+        <button class="secondary" type="button" [disabled]="saving()" (click)="archive.set(null)">
+          Cancel
+        </button>
+      </div>
+    </section>
+  }
+  @if (ready()) {
+    <div class="actions">
+      <button
+        class="secondary"
+        type="button"
+        [attr.aria-pressed]="showArchived()"
+        (click)="showArchived.update(toggle)"
+      >
+        {{ showArchived() ? 'Hide archived accounts' : 'Show archived accounts' }}
+      </button>
+    </div>
+    <div class="grid" style="margin-top: 1rem">
+      @for (account of accounts(); track account.id) {
+        @if (!account.archived_at || showArchived()) {
+          <article class="panel">
+            <h3>{{ account.name }}</h3>
+            <p class="muted">
+              {{ account.kind }} · {{ account.currency
+              }}{{ account.archived_at ? ' · Archived' : '' }}
+            </p>
+            <p class="balance">{{ balance(account) }}</p>
+            @if (!account.archived_at) {
+              <div class="actions">
+                <button
+                  class="secondary"
+                  type="button"
+                  [disabled]="saving()"
+                  (click)="open(account)"
+                  [attr.aria-label]="'Edit ' + account.name"
+                >
+                  Edit
+                </button>
+                <button
+                  class="secondary"
+                  type="button"
+                  [disabled]="saving()"
+                  (click)="archive.set(account)"
+                  [attr.aria-label]="'Archive ' + account.name"
+                >
+                  Archive
+                </button>
+              </div>
+            }
+          </article>
+        }
+      }
+    </div>
+    @if (!accounts().length || (!showArchived() && !hasActiveAccounts())) {
+      <p>No active accounts. Add an account to start tracking balances.</p>
+    }
+  }
+</section>

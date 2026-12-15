@@ -1,0 +1,140 @@
+<section class="finance" aria-labelledby="dashboard-title">
+  <header class="heading">
+    <h1 id="dashboard-title">Dashboard</h1>
+    <div class="actions">
+      <a class="button" routerLink="/transactions" [queryParams]="{ new: 1 }">Add transaction</a>
+      <a class="button" routerLink="/accounts" [queryParams]="{ new: 1 }">Add account</a>
+    </div>
+  </header>
+  @if (loading()) {
+    <p role="status">Loading your financial overview…</p>
+  }
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+    <button class="secondary" type="button" [disabled]="loading()" (click)="load()">
+      Retry dashboard
+    </button>
+  }
+  @if (loaded()) {
+    <section class="panel" aria-labelledby="balances-title">
+      <h2 id="balances-title">Total balances by currency</h2>
+      @if (!balanceTotals().length) {
+        <p>No account balances yet.</p>
+      }
+      <div class="grid">
+        @for (total of balanceTotals(); track total[0]) {
+          <div class="panel">
+            <h3>{{ total[0] }}</h3>
+            <p class="balance">{{ label(total[1], total[0]) }}</p>
+          </div>
+        }
+      </div>
+      @if (balanceTotals().length) {
+        <p class="muted">Includes archived accounts with ledger balances.</p>
+      }
+    </section>
+    <section class="panel" aria-labelledby="activity-title">
+      <h2 id="activity-title">Income and expenses</h2>
+      <form (ngSubmit)="loadReport()">
+        <div class="fields">
+          <label class="field"
+            ><span>From date</span><input type="date" name="from" [(ngModel)]="from" required
+          /></label>
+          <label class="field"
+            ><span>Through date</span
+            ><input type="date" name="through" [(ngModel)]="through" required
+          /></label>
+        </div>
+        <div class="actions">
+          <button class="secondary" type="submit" [disabled]="reportLoading() || loading()">
+            Apply period
+          </button>
+        </div>
+      </form>
+      @if (reportLoading() && !loading()) {
+        <p role="status">Loading selected period…</p>
+      }
+      @if (reportError()) {
+        <p class="error" role="alert">{{ reportError() }}</p>
+      }
+      @if (selectedPeriod()) {
+        <p class="muted">{{ selectedPeriod() }}</p>
+        @if (!periodTotals().length) {
+          <p>No posted income or expenses in this period.</p>
+        }
+        <div class="grid">
+          @for (total of periodTotals(); track total.currency) {
+            <div class="panel">
+              <h3>{{ total.currency }}</h3>
+              <p>Income {{ label(total.income, total.currency) }}</p>
+              <p>Expenses {{ label(total.expense, total.currency) }}</p>
+            </div>
+          }
+        </div>
+      }
+    </section>
+    <div class="grid">
+      <section class="panel" aria-labelledby="monthly-title">
+        <h2 id="monthly-title">Monthly income and expenses</h2>
+        @if (!charts().length) {
+          <p>No monthly activity to chart for this period.</p>
+        }
+        @for (chart of charts(); track chart.currency) {
+          <figure>
+            <figcaption>{{ chart.currency }} monthly activity</figcaption>
+            @for (row of chart.rows; track row.month) {
+              <h3>{{ row.month.slice(0, 7) }}</h3>
+              <div>Income {{ label(row.income, chart.currency) }}</div>
+              <meter min="0" max="100" [value]="row.incomeShare" aria-hidden="true"></meter>
+              <div>Expenses {{ label(row.expense, chart.currency) }}</div>
+              <meter min="0" max="100" [value]="row.expenseShare" aria-hidden="true"></meter>
+            }
+          </figure>
+        }
+      </section>
+      <section class="panel" aria-labelledby="spending-title">
+        <h2 id="spending-title">Spending by category</h2>
+        @if (!report().spending.length) {
+          <p>No categorized spending to show for this period.</p>
+        }
+        <ul>
+          @for (row of report().spending; track row.currency + ':' + row.category_id) {
+            <li>{{ row.category }} · {{ label(row.amount, row.currency) }}</li>
+          }
+        </ul>
+      </section>
+      <section class="panel" aria-labelledby="accounts-summary-title">
+        <h2 id="accounts-summary-title">Account summaries</h2>
+        @if (!accounts().length) {
+          <p>Add an account to see its summary.</p>
+        }
+        <ul>
+          @for (account of accounts(); track account.id) {
+            <li>
+              {{ account.name }}{{ account.archived_at ? ' (archived)' : '' }}
+              @if (balanceLookup().get(account.id); as balance) {
+                · {{ label(balance.balance_minor, balance.currency) }}
+              }
+            </li>
+          }
+        </ul>
+        <a routerLink="/accounts">View accounts</a>
+      </section>
+      <section class="panel" aria-labelledby="recent-title">
+        <h2 id="recent-title">Recent transactions</h2>
+        @if (!recent().length) {
+          <p>No posted transactions yet.</p>
+        }
+        <ul>
+          @for (row of recent(); track row.id) {
+            <li>
+              {{ row.occurred_at.slice(0, 10) }} · {{ row.description || row.kind }} ·
+              {{ label(row.amount_minor, row.currency) }}
+            </li>
+          }
+        </ul>
+        <a routerLink="/transactions">View transaction history</a>
+      </section>
+    </div>
+  }
+</section>
