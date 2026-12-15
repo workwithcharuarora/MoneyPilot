@@ -36,8 +36,9 @@ create table public.user_preferences (
 );
 
 create table public.financial_accounts (
-  id uuid primary key default gen_random_uuid(),
+  id uuid not null default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles on delete cascade,
+  primary key (user_id, id),
   name text not null check (char_length(btrim(name)) between 1 and 120),
   kind text not null check (kind in ('cash','checking','savings','credit','investment','other')),
   currency text not null references public.currencies,
@@ -53,8 +54,9 @@ create unique index financial_accounts_active_name on public.financial_accounts
   (user_id, lower(btrim(name))) where archived_at is null;
 
 create table public.transaction_categories (
-  id uuid primary key default gen_random_uuid(),
+  id uuid not null default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles on delete cascade,
+  primary key (user_id, id),
   kind text not null check (kind in ('income','expense')),
   name text not null check (char_length(btrim(name)) between 1 and 120),
   archived_at timestamptz,
@@ -67,8 +69,9 @@ create unique index transaction_categories_active_name on public.transaction_cat
   (user_id, kind, lower(btrim(name))) where archived_at is null;
 
 create table public.transaction_subcategories (
-  id uuid primary key default gen_random_uuid(),
+  id uuid not null default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles on delete cascade,
+  primary key (user_id, id),
   category_id uuid not null,
   kind text not null,
   name text not null check (char_length(btrim(name)) between 1 and 120),
@@ -83,8 +86,9 @@ create unique index transaction_subcategories_active_name on public.transaction_
   (user_id, category_id, lower(btrim(name))) where archived_at is null;
 
 create table public.transactions (
-  id uuid primary key default gen_random_uuid(),
+  id uuid not null default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles on delete cascade,
+  primary key (user_id, id),
   kind text not null check (kind in ('income','expense','transfer')),
   currency text not null references public.currencies,
   amount_minor bigint not null check (amount_minor between 1 and 9007199254740991),
@@ -122,8 +126,9 @@ create index transactions_category on public.transactions (user_id, category_id,
   where category_id is not null;
 
 create table public.transaction_splits (
-  id uuid primary key default gen_random_uuid(),
+  id uuid not null default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles on delete cascade,
+  primary key (user_id, id),
   transaction_id uuid not null,
   kind text not null check (kind in ('income','expense')),
   position smallint not null check (position > 0),
@@ -142,8 +147,9 @@ create table public.transaction_splits (
 create index transaction_splits_category on public.transaction_splits (user_id, category_id, subcategory_id);
 
 create table public.budgets (
-  id uuid primary key default gen_random_uuid(),
+  id uuid not null default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles on delete cascade,
+  primary key (user_id, id),
   name text not null check (char_length(btrim(name)) between 1 and 120),
   currency text not null references public.currencies,
   starts_on date not null,
@@ -161,8 +167,9 @@ create unique index budgets_period_name on public.budgets
 create index budgets_by_period on public.budgets (user_id, starts_on, ends_before);
 
 create table public.budget_allocations (
-  id uuid primary key default gen_random_uuid(),
+  id uuid not null default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles on delete cascade,
+  primary key (user_id, id),
   budget_id uuid not null,
   currency text not null references public.currencies,
   category_id uuid not null,
@@ -178,8 +185,9 @@ create table public.budget_allocations (
 create index budget_allocations_category on public.budget_allocations (user_id, category_id);
 
 create table public.bills (
-  id uuid primary key default gen_random_uuid(),
+  id uuid not null default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles on delete cascade,
+  primary key (user_id, id),
   kind text not null check (kind in ('bill','subscription')),
   name text not null check (char_length(btrim(name)) between 1 and 120),
   currency text not null references public.currencies,
@@ -208,8 +216,9 @@ create index bills_account on public.bills (user_id, account_id) where account_i
 create index bills_category on public.bills (user_id, category_id) where category_id is not null;
 
 create table public.savings_goals (
-  id uuid primary key default gen_random_uuid(),
+  id uuid not null default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles on delete cascade,
+  primary key (user_id, id),
   name text not null check (char_length(btrim(name)) between 1 and 120),
   currency text not null references public.currencies,
   target_minor bigint not null check (target_minor between 1 and 9007199254740991),
@@ -221,8 +230,9 @@ create table public.savings_goals (
 );
 
 create table public.goal_contributions (
-  id uuid primary key default gen_random_uuid(),
+  id uuid not null default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles on delete cascade,
+  primary key (user_id, id),
   goal_id uuid not null,
   currency text not null references public.currencies,
   amount_minor bigint not null check (amount_minor between 1 and 9007199254740991),
@@ -237,8 +247,9 @@ create table public.goal_contributions (
 create index goal_contributions_by_goal on public.goal_contributions (user_id, goal_id, contributed_at);
 
 create table public.debts (
-  id uuid primary key default gen_random_uuid(),
+  id uuid not null default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles on delete cascade,
+  primary key (user_id, id),
   kind text not null check (kind in ('loan','credit','other')),
   name text not null check (char_length(btrim(name)) between 1 and 120),
   currency text not null references public.currencies,
@@ -253,8 +264,9 @@ create table public.debts (
 );
 
 create table public.debt_repayments (
-  id uuid primary key default gen_random_uuid(),
+  id uuid not null default gen_random_uuid(),
   user_id uuid not null default auth.uid() references public.profiles on delete cascade,
+  primary key (user_id, id),
   debt_id uuid not null,
   transaction_id uuid not null,
   currency text not null references public.currencies,
@@ -441,7 +453,7 @@ begin
     select string_agg(quote_ident(attname), ', ' order by attnum) into writable_columns
     from pg_catalog.pg_attribute
     where attrelid = format('public.%I', table_name)::regclass and attnum > 0 and not attisdropped
-      and attgenerated = '' and attname not in ('user_id', 'id', 'currency', 'created_at');
+      and attgenerated = '' and attname not in ('user_id', 'id', 'currency', 'idempotency_key', 'created_at');
     execute format('grant update (%s) on public.%I to authenticated', writable_columns, table_name);
 
     if table_name not in ('profiles', 'user_preferences') then

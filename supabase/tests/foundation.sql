@@ -92,6 +92,13 @@ select pg_temp.reject($sql$
   insert into public.financial_accounts (user_id, name, kind, currency)
   values ('20000000-0000-0000-0000-000000000002', 'Spoof', 'cash', 'USD')
 $sql$, '42501');
+-- A caller-supplied UUID cannot reveal existence under another owner.
+insert into public.financial_accounts (id, name, kind, currency)
+values ('20000000-0000-0000-0000-000000000010', 'Collision fixture', 'cash', 'USD');
+select pg_temp.assert_ok((select name = 'Collision fixture' from public.financial_accounts
+  where id = '20000000-0000-0000-0000-000000000010'), 'UUID uniqueness is tenant-scoped');
+delete from public.financial_accounts where name = 'Collision fixture';
+
 select pg_temp.reject('update public.financial_accounts set user_id = gen_random_uuid()', '42501');
 select pg_temp.reject('update public.financial_accounts set currency = ''JPY''', '42501');
 with changed as (
@@ -141,6 +148,7 @@ select pg_temp.reject($sql$
   values ('expense', 'USD', 10, '10000000-0000-0000-0000-000000000010', now(),
           '10000000-0000-0000-0000-000000000039')
 $sql$, '23505');
+select pg_temp.reject('update public.transactions set idempotency_key = null', '42501');
 select pg_temp.reject($sql$
   delete from public.financial_accounts where id = '10000000-0000-0000-0000-000000000010'
 $sql$, '23503');
