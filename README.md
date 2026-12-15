@@ -48,7 +48,8 @@ frontend/
   src/environments/       Ignored generated public configuration
 supabase/
   config.toml             Local Supabase project configuration
-  migrations/             Reserved; no SQL or financial tables
+  migrations/             Financial schema and RLS
+  tests/                  Isolated PostgreSQL integration tests
   functions/              Reserved; no Edge Functions
 ```
 
@@ -72,7 +73,7 @@ Responsive grids and navigation support mobile and desktop. The UI uses semantic
 
 ## Data scope
 
-Client-side guards control navigation. Future financial tables must enforce and test per-user row-level security in Supabase. This milestone requires no database migrations.
+Client-side guards control navigation. The database foundation enforces ownership through Supabase Row Level Security and owner-scoped foreign keys. See the [database foundation guide](docs/database-foundation.md) for the schema, local tests, and migration review.
 
 ## Validation
 

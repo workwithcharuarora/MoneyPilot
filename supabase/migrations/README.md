@@ -1,4 +1,5 @@
-# Migrations
+# MoneyPilot SQL migrations
 
-Reserved for future reviewed migrations. Task 1 intentionally creates no SQL migrations,
-financial tables, policies, triggers or seed data. Do not run a remote database push.
+Apply versioned files in order using the Supabase CLI. See the
+[database foundation guide](../../docs/database-foundation.md) for requirements,
+validation, and deployment and recovery instructions.
