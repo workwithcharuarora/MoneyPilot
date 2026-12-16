@@ -28,6 +28,7 @@ for migration in "$root"/supabase/migrations/*.sql; do
   sql < "$migration"
 done
 sql < "$root/supabase/tests/foundation.sql"
+sql < "$root/supabase/tests/finance-mvp.sql"
 
 # Prove two individually valid allocations cannot jointly exceed a limit.
 sql -q <<'SQL'

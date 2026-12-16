@@ -9,7 +9,7 @@ import { ThemeSelect } from '../shared/theme-select';
   template: `<div class="app-shell">
     <aside>
       <a class="brand" routerLink="/">MoneyPilot.</a>
-      <p class="eyebrow">WORKSPACE PREVIEW</p>
+      <p class="eyebrow">WORKSPACE</p>
       <nav aria-label="Workspace navigation">
         @for (item of pages; track item) {
           <a [routerLink]="'/' + item.toLowerCase()" routerLinkActive="active">{{ item }}</a>
@@ -29,7 +29,6 @@ import { ThemeSelect } from '../shared/theme-select';
       }
     </aside>
     <main id="main" tabindex="-1">
-      <div class="notice">Workspace preview · Financial features are coming later.</div>
       <router-outlet />
     </main>
   </div>`,

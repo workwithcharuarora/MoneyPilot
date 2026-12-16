@@ -4,6 +4,6 @@ export const routes: Routes = [
     path: '',
     title: 'Accounts | MoneyPilot',
     data: { heading: 'Accounts' },
-    loadComponent: () => import('../../shared/placeholder-page').then((m) => m.PlaceholderPage),
+    loadComponent: () => import('./accounts').then((m) => m.Accounts),
   },
 ];
