@@ -1,3 +1,4 @@
+import { Planner } from '../planning/planner';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -13,7 +14,7 @@ import {
 import { moneyLabel, nextDay, todayUtc, totalByCurrency } from '../../core/finance/money';
 
 @Component({
-  imports: [FormsModule, RouterLink],
+  imports: [FormsModule, RouterLink, Planner],
   templateUrl: './dashboard.html',
   styleUrl: '../../core/finance/finance.css',
 })

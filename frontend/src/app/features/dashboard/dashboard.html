@@ -33,6 +33,9 @@
         <p class="muted">Includes archived accounts with ledger balances.</p>
       }
     </section>
+    @defer (on immediate) {
+      <app-planner />
+    }
     <section class="panel" aria-labelledby="activity-title">
       <h2 id="activity-title">Income and expenses</h2>
       <form (ngSubmit)="loadReport()">

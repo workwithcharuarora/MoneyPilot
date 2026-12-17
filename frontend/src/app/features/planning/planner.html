@@ -1,0 +1,484 @@
+<section [class]="dashboard ? 'panel' : 'finance'">
+  <header class="heading">
+    @if (dashboard) {
+      <h2>Plans · {{ first.slice(0, 7) }}</h2>
+      <div class="actions">
+        @for (link of ['budget', 'bill', 'goal']; track link) {
+          <a [routerLink]="'/' + link + 's'" [queryParams]="{ new: 1 }">Add {{ link }}</a>
+        }
+      </div>
+    } @else {
+      <h1>
+        {{
+          area === 'Goals'
+            ? 'Savings goals'
+            : area === 'Bills'
+              ? 'Bills & subscriptions'
+              : 'Budgets'
+        }}
+      </h1>
+      <button class="button" [disabled]="!data() || loading()" (click)="open('plan')">
+        Add {{ title }}
+      </button>
+    }
+  </header>
+  @if (loading()) {
+    <p role="status">Loading plans…</p>
+  }
+  @if (error()) {
+    <p role="alert" class="error">{{ error() }}</p>
+    <button class="secondary" (click)="load()">Retry</button>
+  }
+  @if (data(); as d) {
+    @if (!dashboard && area !== 'Bills') {
+      <div class="actions tabs">
+        @for (a of [false, true]; track a) {
+          <button class="secondary" [attr.aria-pressed]="archived === a" (click)="archived = a">
+            {{ a ? 'Archived' : 'Active' }}
+          </button>
+        }
+      </div>
+    }
+    @if (dashboard || area === 'Budgets') {
+      @if (dashboard) {
+        <h3>Budgets overlapping this month</h3>
+      } @else {
+        <p class="muted">
+          Each budget tracks all posted expenses in its currency for the selected UTC period.
+          Allocations show category limits.
+        </p>
+      }
+      <div class="cards">
+        @for (item of budgets; track item.b.id) {
+          @let b = item.b; @let s = item.stats;
+          @if (!!b.archived_at === archived) {
+            <article class="panel">
+              <p class="eyebrow">{{ b.starts_on }} – {{ shift(b.ends_before, -1) }}</p>
+              <h3>{{ b.name }}</h3>
+              <strong>{{ money(s.used, b.currency) }} of {{ money(s.limit, b.currency) }}</strong>
+              <progress aria-label="Budget used" max="100" [value]="s.pct"></progress>
+              <p [class.error]="s.pct >= b.warning_pct">
+                {{ s.pct }}% used · {{ s.left < 0 ? 'Overspent by ' : 'Remaining '
+                }}{{ money(s.left < 0 ? -s.left : s.left, b.currency) }}
+                @if (s.pct >= b.warning_pct) {
+                  · {{ b.warning_pct }}% threshold reached
+                }
+              </p>
+              @if (b.rollover) {
+                <p>
+                  Rollover ·
+                  {{
+                    s.ambiguous ? 'Multiple prior matches, no credit' : money(s.carry, b.currency)
+                  }}
+                </p>
+              }
+              @if (!dashboard) {
+                @for (c of s.categories; track c.id) {
+                  <p class="line">
+                    {{ names.get(c.id) || 'Uncategorized' }} · {{ money(c.used, b.currency) }}
+                    @if (c.limit) {
+                      / {{ money(c.limit, b.currency) }}
+                    }
+                  </p>
+                }
+                @if (!archived) {
+                  <div class="actions">
+                    <button class="secondary" (click)="open('plan', b)">Edit</button
+                    ><button class="secondary" (click)="open('archive', b)">Archive</button>
+                  </div>
+                }
+              }
+            </article>
+          }
+        }
+        <p class="empty">No budgets in this view.</p>
+      </div>
+    }
+    @if (dashboard || area === 'Bills') {
+      <h3>Recurring commitments · {{ first.slice(0, 7) }}</h3>
+      @for (t of totals; track t[0]) {
+        <p class="feedback">
+          {{ money(t[1].all, t[0]) }} total · {{ money(t[1].subs, t[0]) }} in subscriptions
+        </p>
+      } @empty {
+        <p>No recurring costs this month.</p>
+      }
+      @if (!dashboard) {
+        <div class="actions tabs">
+          @for (tab of ['All', 'Upcoming', 'Overdue', 'Completed', 'Archived']; track tab) {
+            <button class="secondary" [attr.aria-pressed]="view === tab" (click)="view = tab">
+              {{ tab }}
+            </button>
+          }
+        </div>
+      }
+      @if (view === 'Completed') {
+        @for (p of d.payments; track p.id) {
+          <article class="panel">
+            <h3>{{ names.get(p.bill_id) }} · {{ money(p.amount_minor, p.currency) }}</h3>
+            Paid for {{ p.due_on }} · Expense {{ p.transaction_id }}
+          </article>
+        } @empty {
+          <p>No payments linked yet.</p>
+        }
+      } @else {
+        <div class="cards">
+          @for (b of visibleBills; track b.id) {
+            <article class="panel">
+              <p class="eyebrow">
+                {{ b.kind }} ·
+                {{
+                  b.repeat_unit
+                    ? 'Every ' +
+                      (b.repeat_every === 1
+                        ? b.repeat_unit
+                        : b.repeat_every + ' ' + b.repeat_unit + 's')
+                    : 'One time'
+                }}
+              </p>
+              <h3>{{ b.name }}</h3>
+              <strong>{{ money(b.expected_amount_minor, b.currency) }}</strong>
+              @if (b.next_due_on) {
+                <p [class.error]="!b.archived_at && b.next_due_on < today">
+                  {{
+                    b.archived_at
+                      ? 'Archived'
+                      : b.next_due_on < today
+                        ? 'Overdue'
+                        : b.next_due_on === today
+                          ? 'Due today'
+                          : b.next_due_on <= shift(today, 7)
+                            ? 'Due soon'
+                            : 'Upcoming'
+                  }}
+                  · {{ b.next_due_on }}
+                </p>
+              } @else {
+                <p>Completed</p>
+              }
+              @if (!dashboard) {
+                @if (b.account_id) {
+                  <p>{{ names.get(b.account_id) }}</p>
+                }
+                @if (!b.archived_at) {
+                  <div class="actions">
+                    <button class="button" (click)="open('payment', b)">Mark paid</button
+                    ><button class="secondary" (click)="open('plan', b)">Edit</button
+                    ><button class="secondary" (click)="open('archive', b)">Archive</button>
+                  </div>
+                }
+              }
+            </article>
+          } @empty {
+            <p>No bills in this view.</p>
+          }
+        </div>
+      }
+    }
+    @if (dashboard || area === 'Goals') {
+      @if (dashboard) {
+        <h3>Savings goals</h3>
+      }
+      <p class="muted">
+        Contributions track progress only. They do not move money or change account balances.
+      </p>
+      <div class="cards">
+        @for (item of goals; track item.g.id) {
+          @let g = item.g; @let s = item.stats;
+          @if (!!g.archived_at === archived) {
+            <article class="panel">
+              <p class="eyebrow">{{ g.target_on ? 'Target · ' + g.target_on : 'Open timeline' }}</p>
+              <h3>{{ g.name }}</h3>
+              <strong
+                >{{ money(s.saved, g.currency) }} of {{ money(g.target_minor, g.currency) }}</strong
+              >
+              <progress aria-label="Goal reached" max="100" [value]="s.pct"></progress>
+              <p>
+                {{ s.pct }}% ·
+                {{ !s.remaining ? 'Goal complete' : money(s.remaining, g.currency) + ' remaining' }}
+              </p>
+              @if (!dashboard) {
+                <ol class="milestones" aria-label="Savings milestones">
+                  @for (step of [25, 50, 75, 100]; track step) {
+                    <li [class.reached]="s.pct >= step">
+                      {{ s.pct >= step ? '✓ ' : '' }}{{ step }}%
+                    </li>
+                  }
+                </ol>
+                @if (s.remaining && g.target_on) {
+                  <p class="feedback">
+                    {{ g.target_on < today ? 'Past due · save now' : 'Monthly from this month' }} ·
+                    {{ money(s.monthly, g.currency) }}
+                  </p>
+                }
+                @if (!archived) {
+                  <div class="actions">
+                    <button class="button" (click)="open('contribution', g)">Contribute</button
+                    ><button class="secondary" (click)="open('plan', g)">Edit</button
+                    ><button class="secondary" (click)="open('archive', g)">Archive</button>
+                  </div>
+                }
+                <details>
+                  <summary>Contributions ({{ s.rows.length }})</summary>
+                  @for (e of s.rows; track e.id) {
+                    <div class="line actions">
+                      {{ e.contributed_at.slice(0, 10) }} · {{ money(e.amount_minor, e.currency) }}
+                      @if (!archived) {
+                        <button class="secondary" (click)="open('contribution', g, e)">Edit</button
+                        ><button class="secondary" (click)="open('remove', g, e)">Remove</button>
+                      }
+                    </div>
+                  }
+                </details>
+              }
+            </article>
+          }
+        }
+        <p class="empty">No savings goals in this view.</p>
+      </div>
+    }
+  }
+</section>
+<dialog
+  #dialog
+  (close)="key = ''"
+  aria-labelledby="edit-title"
+  (cancel)="busy() && $event.preventDefault()"
+>
+  @if (data(); as d) {
+    @if (key) {
+      <form #form (submit)="$event.preventDefault(); save(form)">
+        <h2 id="edit-title">
+          {{
+            mode === 'plan'
+              ? (editing ? 'Edit ' : 'Add ') + title
+              : mode === 'payment'
+                ? 'Link payment'
+                : mode === 'archive'
+                  ? 'Archive ' + title + '?'
+                  : mode === 'remove'
+                    ? 'Remove contribution?'
+                    : editing
+                      ? 'Edit contribution'
+                      : 'Add contribution'
+          }}
+        </h2>
+        @if (mode !== 'plan') {
+          <p>{{ selected?.name }} · {{ currency }}</p>
+        }
+        @if (mode === 'plan') {
+          <div class="fields">
+            <label class="field"
+              >Name<input
+                autofocus
+                name="name"
+                maxlength="120"
+                required
+                [value]="selected?.name || ''"
+            /></label>
+            <label class="field"
+              >Currency<select #code [disabled]="editing" (change)="currency = code.value" required>
+                @for (c of d.currencies; track c.code) {
+                  <option [selected]="currency === c.code">{{ c.code }}</option>
+                }
+              </select></label
+            >
+          </div>
+        }
+        @if (mode === 'plan' || mode === 'contribution') {
+          <label class="field"
+            >{{
+              mode === 'contribution'
+                ? 'Contribution'
+                : area === 'Budgets'
+                  ? 'Limit'
+                  : area === 'Goals'
+                    ? 'Target'
+                    : 'Expected amount'
+            }}
+            ({{ currency }})
+            <input
+              name="amount"
+              inputmode="decimal"
+              required
+              [value]="
+                decimal(
+                  mode === 'contribution'
+                    ? entry?.amount_minor
+                    : budget?.limit_minor || bill?.expected_amount_minor || goal?.target_minor
+                )
+              "
+          /></label>
+        }
+        @if (mode === 'plan') {
+          @if (area === 'Budgets') {
+            <div class="fields">
+              <label class="field"
+                >Period<select #period (change)="cadence = period.value">
+                  <option value="month" [selected]="cadence === 'month'">Monthly</option>
+                  <option value="week" [selected]="cadence === 'week'">Weekly</option>
+                  <option value="custom" [selected]="cadence === 'custom'">Custom</option>
+                </select></label
+              >
+              <label class="field"
+                >Start<input
+                  type="date"
+                  required
+                  name="date"
+                  max="9999-12-31"
+                  [value]="budget?.starts_on || first"
+              /></label>
+              @if (cadence === 'custom') {
+                <label class="field"
+                  >Through<input
+                    type="date"
+                    name="last"
+                    required
+                    max="9999-12-30"
+                    [value]="budget ? shift(budget.ends_before, -1) : shift(next, -1)"
+                /></label>
+              }
+              <label class="field"
+                >Warn at (%)<input
+                  type="number"
+                  required
+                  name="warning"
+                  min="1"
+                  max="100"
+                  [value]="budget?.warning_pct || 80"
+              /></label>
+            </div>
+            <label class="actions"
+              ><input type="checkbox" name="roll" [checked]="budget?.rollover" />Carry unused base
+              limit from the immediately preceding budget with the same name and currency.</label
+            >
+            <fieldset>
+              <legend>Category allocations</legend>
+              @for (c of d.categories; track c.id) {
+                @if (!c.archived_at || budget?.allocations?.[c.id]) {
+                  <label class="field"
+                    >{{ c.name
+                    }}<input
+                      [name]="c.id"
+                      inputmode="decimal"
+                      [value]="decimal(budget?.allocations?.[c.id])"
+                  /></label>
+                }
+              } @empty {
+                <p>Create expense categories in Transactions to allocate spending.</p>
+              }
+            </fieldset>
+          } @else if (area === 'Bills') {
+            <div class="fields">
+              <label class="field"
+                >Type<select #type (change)="kind = type.value">
+                  <option value="bill" [selected]="kind === 'bill'">Bill</option>
+                  <option value="subscription" [selected]="kind === 'subscription'">
+                    Subscription
+                  </option>
+                </select></label
+              >
+              <label class="field"
+                >Next due<input
+                  type="date"
+                  required
+                  max="9999-12-31"
+                  name="date"
+                  [value]="bill?.next_due_on || today"
+              /></label>
+              <label class="field"
+                >Repeat every<input
+                  name="every"
+                  required
+                  type="number"
+                  min="1"
+                  max="32767"
+                  [value]="bill?.repeat_every || 1"
+              /></label>
+              <label class="field"
+                >Schedule<select name="unit">
+                  @if (kind === 'bill') {
+                    <option value="">One time</option>
+                  }
+                  @for (u of ['day', 'week', 'month', 'year']; track u) {
+                    <option
+                      [selected]="
+                        bill?.repeat_unit === u ||
+                        (!bill?.repeat_unit && kind === 'subscription' && u === 'month')
+                      "
+                      [value]="u"
+                    >
+                      {{ u }}(s)
+                    </option>
+                  }
+                </select></label
+              >
+              <label class="field"
+                >Account<select name="account">
+                  <option value="">Any matching account</option>
+                  @for (a of d.accounts; track a.id) {
+                    @if (a.currency === currency && (!a.archived_at || a.id === bill?.account_id)) {
+                      <option [selected]="a.id === bill?.account_id" [value]="a.id">
+                        {{ a.name }}
+                      </option>
+                    }
+                  }
+                </select></label
+              >
+            </div>
+          } @else {
+            <label class="field"
+              >Target date (optional)<input
+                type="date"
+                max="9999-12-31"
+                name="date"
+                [value]="goal?.target_on || ''"
+            /></label>
+          }
+        }
+        @if (mode === 'payment') {
+          <p>
+            Select a matching posted expense. Linking locks the amount and posted status. No money
+            will move.
+          </p>
+          @if (busy()) {
+            <p role="status">Checking expenses…</p>
+          }
+          <label class="field"
+            >Expense<select required name="transaction">
+              <option value="">Choose expense</option>
+              @for (t of matches(); track t.id) {
+                <option [value]="t.id">
+                  {{ t.occurred_at.slice(0, 10) }} · {{ money(t.amount_minor, t.currency) }} ·
+                  {{ names.get(t.account_id) }} · {{ t.description || t.id }}
+                </option>
+              }
+            </select></label
+          >
+          @if (!matches().length && !busy()) {
+            <p>No unused match. <a routerLink="/transactions">Review transactions</a></p>
+          }
+        }
+        @if (message()) {
+          <p role="alert" class="error">{{ message() }}</p>
+        }
+        <div class="actions">
+          <button class="button" [disabled]="busy()" type="submit">
+            {{
+              mode === 'archive'
+                ? 'Archive'
+                : mode === 'remove'
+                  ? 'Remove'
+                  : mode === 'payment'
+                    ? 'Confirm payment'
+                    : 'Save'
+            }}
+          </button>
+          <button type="button" class="secondary" [disabled]="busy()" (click)="dialog.close()">
+            Cancel
+          </button>
+        </div>
+      </form>
+    }
+  }
+</dialog>
