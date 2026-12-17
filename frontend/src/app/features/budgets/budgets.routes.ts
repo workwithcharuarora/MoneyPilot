@@ -3,7 +3,7 @@ export const routes: Routes = [
   {
     path: '',
     title: 'Budgets | MoneyPilot',
-    data: { heading: 'Budgets' },
-    loadComponent: () => import('../../shared/placeholder-page').then((m) => m.PlaceholderPage),
+    data: { section: 'budgets', heading: 'Budgets' },
+    loadComponent: () => import('../planning/planning').then((m) => m.Planning),
   },
 ];

@@ -1,0 +1,411 @@
+<section [class.page]="section">
+  <header>
+    @if (section) {
+      <h1>{{ titles[section] }}</h1>
+      <button class="primary" [disabled]="!data() || busy()" (click)="open()">
+        + Add {{ names[section] }}
+      </button>
+    } @else {
+      <h2>Planning · {{ today.slice(0, 7) }}</h2>
+      <nav>
+        @for (s of sections; track s) {
+          <a [routerLink]="['/', s]" [queryParams]="{ new: 1 }">+ Add {{ names[s] }}</a>
+        }
+      </nav>
+    }
+  </header>
+  @if (loading()) {
+    <p role="status">Loading your plans…</p>
+  }
+  @if (error() && !draft()) {
+    <p role="alert">{{ error() }} <button (click)="load()">Retry loading</button></p>
+  }
+  @if (data(); as d) {
+    @if (!section || section === 'budgets') {
+      @if (!section) {
+        <h3><a routerLink="/budgets">This month’s budgets →</a></h3>
+      }
+      <div class="cards">
+        @for (b of budgetRows(); track b.id) {
+          <article>
+            <header>
+              <h3>{{ b.name }}</h3>
+              <strong>{{ b.pct }}% used</strong>
+            </header>
+            <small>{{ b.starts_on }} – {{ shift(b.ends_before, 0, -1) }} · UTC</small>
+            <p>{{ money(b.value, b.currency) }} spent of {{ money(b.target, b.currency) }}</p>
+            <progress aria-label="Budget used" max="100" [value]="b.pct.toString()"></progress>
+            @if (b.over) {
+              <p class="warn">Over budget by {{ money(b.over, b.currency) }}</p>
+            } @else {
+              <p [class.warn]="b.pct >= b.warning_pct">
+                {{ money(b.left, b.currency) }} left
+                @if (b.pct >= b.warning_pct) {
+                  · {{ b.warning_pct }}% threshold reached
+                }
+              </p>
+            }
+            @if (b.rollover) {
+              <small>Carried forward · {{ money(b.carry, b.currency) }}</small>
+            }
+            @for (l of b.lines; track l.category_id) {
+              <p>
+                {{ category(l.category_id) }} · {{ money(l.value, b.currency) }} /
+                {{ money(l.target, b.currency) }} · {{ l.pct }}%
+              </p>
+            }
+            @if (section) {
+              <footer>
+                <button (click)="open(b)">Edit</button><button (click)="archive(b)">Archive</button>
+              </footer>
+            }
+          </article>
+        } @empty {
+          <p>No budgets for this period.</p>
+        }
+      </div>
+    }
+    @if (!section || section === 'bills') {
+      @if (!section) {
+        <h3><a routerLink="/bills">Bills & subscriptions →</a></h3>
+      }
+      @for (pair of commitments(); track pair[0]) {
+        <p class="summary">
+          Recurring this month · <b>{{ money(pair[1].all, pair[0]) }}</b> including
+          {{ money(pair[1].subs, pair[0]) }} in subscriptions
+        </p>
+      }
+      @if (section) {
+        <nav>
+          @for (tab of ['Upcoming', 'Overdue', 'Completed']; track tab) {
+            <button [attr.aria-pressed]="view() === tab" (click)="view.set(tab)">{{ tab }}</button>
+          }
+        </nav>
+      }
+      <div class="cards">
+        @if (section && view() === 'Completed') {
+          @for (p of payments(); track p.transaction_id) {
+            <article>
+              <h3>{{ p.bill?.name }}</h3>
+              Due {{ p.due_on }} · linked {{ p.paid_at.slice(0, 10) }}
+              @if (p.expense; as t) {
+                <p>
+                  {{ money(t.amount_minor, t.currency) }} · {{ t.description || 'Expense' }} ·
+                  {{ t.occurred_at.slice(0, 10) }}
+                </p>
+              } @else {
+                <p class="warn">Review expense status</p>
+              }
+              <small>{{ p.transaction_id }}</small>
+            </article>
+          } @empty {
+            <p>No completed payments.</p>
+          }
+        } @else {
+          @for (b of visibleBills(); track b.id) {
+            <article>
+              <header>
+                <h3>{{ b.name }}</h3>
+                <b>{{ money(b.expected_amount_minor, b.currency) }}</b>
+              </header>
+              <p [class.warn]="b.next_due_on <= shift(today, 0, 7)">
+                {{
+                  b.next_due_on < today
+                    ? 'Overdue'
+                    : b.next_due_on === today
+                      ? 'Due today'
+                      : b.next_due_on <= shift(today, 0, 7)
+                        ? 'Due soon'
+                        : 'Due'
+                }}
+                · {{ b.next_due_on }}
+              </p>
+              <small
+                >{{ b.kind }} ·
+                {{
+                  b.repeat_unit
+                    ? 'Every ' +
+                      b.repeat_every +
+                      ' ' +
+                      b.repeat_unit +
+                      (b.repeat_every === 1 ? '' : 's')
+                    : 'One time'
+                }}
+                · {{ account(b.account_id) || 'Any account' }}</small
+              >
+              @if (section) {
+                <footer>
+                  <button class="primary" (click)="open(undefined, undefined, undefined, b)">
+                    Mark paid</button
+                  ><button (click)="open(b)">Edit</button
+                  ><button (click)="archive(b)">Archive</button>
+                </footer>
+              }
+            </article>
+          } @empty {
+            <p>No {{ section ? view().toLowerCase() : 'outstanding' }} bills.</p>
+          }
+        }
+      </div>
+    }
+    @if (!section || section === 'goals') {
+      @if (!section) {
+        <h3><a routerLink="/goals">Savings goals →</a></h3>
+      }
+      <p>Contributions track progress only. They don’t move money or change account balances.</p>
+      <div class="cards">
+        @for (g of goalRows(); track g.id) {
+          <article>
+            <header>
+              <h3>{{ g.name }}</h3>
+              <strong
+                >{{ g.pct }}% ·
+                {{
+                  !g.left
+                    ? 'Complete'
+                    : g.pct >= 75
+                      ? 'Home stretch'
+                      : g.pct >= 50
+                        ? 'Halfway'
+                        : g.pct >= 25
+                          ? 'Quarter reached'
+                          : 'Started'
+                }}</strong
+              >
+            </header>
+            <p>{{ money(g.value, g.currency) }} saved of {{ money(g.target, g.currency) }}</p>
+            <progress aria-label="Goal reached" max="100" [value]="g.pct.toString()"></progress>
+            <p>{{ money(g.left, g.currency) }} left</p>
+            @if (g.target_on) {
+              <p>
+                Target {{ g.target_on }}
+                @if (g.left) {
+                  ·
+                  {{
+                    g.target_on < today
+                      ? 'Past due'
+                      : money(g.monthly, g.currency) + ' / month including this month'
+                  }}
+                }
+              </p>
+            }
+            @if (section) {
+              <footer>
+                <button class="primary" (click)="open(undefined, g)">Contribute</button
+                ><button (click)="open(g)">Edit</button
+                ><button (click)="archive(g)">Archive</button>
+              </footer>
+              <details>
+                <summary>Contributions ({{ g.entries.length }})</summary>
+                @for (c of g.entries; track c.id) {
+                  <footer>
+                    {{ c.contributed_at.slice(0, 10) }} · {{ money(c.amount_minor, g.currency)
+                    }}<button (click)="open(undefined, g, c)">Edit</button
+                    ><button (click)="remove(c)">Remove</button>
+                  </footer>
+                }
+              </details>
+            }
+          </article>
+        } @empty {
+          <p>No active savings goals.</p>
+        }
+      </div>
+    }
+  }
+</section>
+<dialog #editor aria-labelledby="formTitle" (cancel)="$event.preventDefault(); busy() || close()">
+  @if (draft(); as x) {
+    @let r = x.record;
+    @let b = r && 'starts_on' in r ? r : undefined;
+    @let bill = r && 'next_due_on' in r ? r : undefined;
+    @let goal = r && 'target_minor' in r ? r : undefined;
+    <form #form (submit)="$event.preventDefault(); submit(form)">
+      <h2 id="formTitle">
+        {{
+          x.payment
+            ? 'Mark paid · ' + x.payment.name
+            : (r || x.entry ? 'Edit ' : 'Add ') +
+              (x.goal ? 'contribution · ' + x.goal.name : names[section!])
+        }}
+      </h2>
+      @if (x.payment) {
+        <label
+          >Posted expense<select name="transaction" required>
+            <option value="">Choose a matching payment</option>
+            @for (t of matches(); track t.id) {
+              <option [value]="t.id">
+                {{ t.occurred_at.slice(0, 10) }} · {{ money(t.amount_minor, t.currency) }} ·
+                {{ account(t.account_id) }} · {{ t.description || t.id }}
+              </option>
+            }
+          </select></label
+        >
+        <p>
+          Linking verifies a payment without moving money.
+          <a routerLink="/transactions" [queryParams]="{ new: 1 }">Record an expense</a> if needed.
+        </p>
+      } @else {
+        @if (!x.goal) {
+          <label
+            >Name<input
+              required
+              maxlength="120"
+              pattern=".*\S.*"
+              name="name"
+              [value]="r?.name || ''"
+          /></label>
+          <label
+            >Currency<select [disabled]="!!r" #code (change)="currency.set(code.value)">
+              @for (c of data()!.currencies; track c.code) {
+                <option [selected]="currency() === c.code">{{ c.code }}</option>
+              }
+            </select></label
+          >
+        }
+        <label
+          >{{
+            x.goal
+              ? 'Contribution'
+              : section === 'goals'
+                ? 'Target'
+                : section === 'budgets'
+                  ? 'Limit'
+                  : 'Expected amount'
+          }}
+          ({{ currency() }})<input
+            required
+            inputmode="decimal"
+            name="amount"
+            [value]="
+              decimal(
+                x.entry?.amount_minor ||
+                  goal?.target_minor ||
+                  bill?.expected_amount_minor ||
+                  b?.limit_minor
+              )
+            "
+        /></label>
+        @if (!x.goal) {
+          @if (section === 'budgets') {
+            <label
+              >Period<select #periodInput (change)="period.set(periodInput.value)">
+                @for (unit of ['month', 'week', 'custom']; track unit) {
+                  <option [selected]="period() === unit">{{ unit }}</option>
+                }
+              </select></label
+            >
+          }
+          <label
+            >{{
+              section === 'budgets'
+                ? 'Start date (UTC)'
+                : section === 'goals'
+                  ? 'Target date (optional)'
+                  : 'Next due date'
+            }}<input
+              type="date"
+              min="0001-01-01"
+              max="9998-12-31"
+              name="date"
+              [required]="section !== 'goals'"
+              [value]="
+                b?.starts_on ||
+                bill?.next_due_on ||
+                goal?.target_on ||
+                (section === 'goals'
+                  ? ''
+                  : section === 'budgets'
+                    ? today.slice(0, 7) + '-01'
+                    : today)
+              "
+          /></label>
+          @if (section === 'budgets') {
+            @if (period() === 'custom') {
+              <label
+                >Through (inclusive)<input
+                  type="date"
+                  name="end"
+                  required
+                  [value]="b ? shift(b.ends_before, 0, -1) : today"
+              /></label>
+            }
+            <label
+              >Warn at (%)<input
+                type="number"
+                min="1"
+                max="100"
+                required
+                name="warning"
+                [value]="b?.warning_pct || 80"
+            /></label>
+            <label
+              ><input type="checkbox" name="roll" [checked]="b?.rollover || false" /> Carry unused
+              funds from the preceding period with the same name and currency</label
+            >
+            <details>
+              <summary>Category allocations</summary>
+              <p>Leave blank for all spending. Otherwise only allocated categories count.</p>
+              @for (c of data()!.categories; track c.id) {
+                @if (!c.archived_at || allocation(b, c.id)) {
+                  <label
+                    >{{ c.name
+                    }}<input inputmode="decimal" [name]="c.id" [value]="allocation(b, c.id)"
+                  /></label>
+                }
+              } @empty {
+                <p>Create expense categories in Transactions first.</p>
+              }
+            </details>
+          }
+          @if (section === 'bills') {
+            <label
+              >Type<select #type (change)="kind.set(type.value)">
+                <option>bill</option>
+                <option [selected]="kind() === 'subscription'">subscription</option>
+              </select></label
+            >
+            <label
+              >Account<select name="account">
+                <option value="">Any account</option>
+                @for (a of data()!.accounts; track a.id) {
+                  @if (a.currency === currency() && (!a.archived_at || a.id === bill?.account_id)) {
+                    <option [value]="a.id" [selected]="bill?.account_id === a.id">
+                      {{ a.name }}
+                    </option>
+                  }
+                }
+              </select></label
+            >
+            <label
+              >Repeat<select name="unit">
+                @if (kind() === 'bill') {
+                  <option value="">One time</option>
+                }
+                @for (u of ['month', 'week', 'day', 'year']; track u) {
+                  <option [selected]="bill?.repeat_unit === u">{{ u }}</option>
+                }
+              </select></label
+            >
+            <label
+              >Interval for repeats<input
+                type="number"
+                required
+                min="1"
+                max="32767"
+                name="interval"
+                [value]="bill?.repeat_every || 1"
+            /></label>
+          }
+        }
+      }
+      @if (error()) {
+        <p role="alert">{{ error() }}</p>
+      }
+      <footer>
+        <button type="button" [disabled]="busy()" (click)="close()">Cancel</button
+        ><button class="primary" [disabled]="busy()">{{ busy() ? 'Saving…' : 'Save' }}</button>
+      </footer>
+    </form>
+  }
+</dialog>

@@ -1,0 +1,130 @@
+:host {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.page {
+  max-width: 1160px;
+  margin: auto;
+  padding: clamp(1rem, 4vw, 3rem);
+}
+h1 {
+  font-size: clamp(2rem, 5vw, 4rem);
+  margin: 0;
+}
+h3 {
+  margin: 0;
+}
+section > h3 {
+  margin: 2rem 0 1rem;
+}
+header,
+nav,
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+header {
+  justify-content: space-between;
+}
+section > header,
+nav {
+  margin-bottom: 1rem;
+}
+.cards {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+}
+article,
+dialog,
+.summary {
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  background: var(--surface);
+  padding: clamp(1rem, 3vw, 1.6rem);
+  color: var(--ink);
+  min-width: 0;
+}
+.summary,
+strong {
+  background: var(--soft);
+  color: var(--accent);
+}
+strong {
+  padding: 0.4rem 0.7rem;
+  border-radius: 2rem;
+  font-size: 0.88rem;
+}
+small {
+  display: block;
+  margin-top: 0.6rem;
+  color: var(--muted);
+}
+progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.warn,
+[role='alert'] {
+  font-weight: 650;
+  color: light-dark(#993c10, #ffbd94);
+}
+footer,
+details {
+  margin-top: 1rem;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: var(--ink);
+  border-radius: 0.7rem;
+  min-height: 44px;
+  padding: 0.6rem 0.8rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  max-width: 100%;
+}
+button,
+summary {
+  cursor: pointer;
+}
+button:hover {
+  border-color: var(--accent);
+}
+.primary,
+[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+dialog {
+  width: min(95%, 30rem);
+  max-height: 90dvh;
+}
+dialog::backdrop {
+  background: #001d1880;
+}
+label {
+  display: block;
+  margin-top: 0.8rem;
+  font-weight: 600;
+}
+input:not([type='checkbox']),
+select {
+  display: block;
+  width: 100%;
+  margin-top: 0.3rem;
+  border-color: var(--muted);
+  font-weight: 400;
+}
+input[type='checkbox'] {
+  min-height: 0;
+  accent-color: var(--accent);
+}
+a {
+  color: var(--accent);
+  font-weight: 600;
+}
